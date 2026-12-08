@@ -35,6 +35,13 @@ enum Toast {
         if panel == nil { showNext() }
     }
 
+    static func clear() {
+        queue = []
+        hide?.cancel()
+        panel?.orderOut(nil)
+        panel = nil
+    }
+
     private static func showNext() {
         guard !queue.isEmpty else { return }
         show(queue.removeFirst())

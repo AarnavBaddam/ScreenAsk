@@ -133,7 +133,7 @@ final class WatchModel {
 
     private func reportError(_ message: String) {
         NSLog("ScreenAsk watch: \(message)")
-        guard !errorShown else { return }  // one notification, not one per tick
+        guard !Task.isCancelled, !errorShown else { return }  // one notification, not one per tick
         errorShown = true
         Notify.post("Watch stopped responding: \(message)")
     }

@@ -82,6 +82,13 @@ enum Notify {
         }
     }
 
+    /// Takes down everything ScreenAsk has on screen or queued, in both notification styles.
+    static func clear() {
+        Task { @MainActor in Toast.clear() }  // after any post() already on its way
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+    }
+
     /// Posts a test notification, or asks for permission and reports via an alert if it's been denied.
     static func test() {
         guard Settings.toastPosition == .system else { return post("Test notification — notifications are working.") }
@@ -198,6 +205,62 @@ final class HotKey {
         let id = EventHotKeyID(signature: OSType(0x5341_534B), id: 1)  // 'SASK'
         ok = RegisterEventHotKey(UInt32(kVK_Space), UInt32(optionKey | shiftKey), id,
                                  GetApplicationEventTarget(), 0, &ref) == noErr
+    }
+}
+
+/// Tap right ⌘ alone to toggle. Carbon hotkeys can't be a lone modifier, so this watches events, which needs Accessibility.
+@MainActor
+final class RightCommandTap {
+    static let label = "right ⌘"
+
+    /// A tap is right ⌘ pressed and released quickly with nothing else in between.
+    struct Detector {
+        private var down: TimeInterval?
+
+        mutating func handle(_ type: NSEvent.EventType, keyCode: UInt16, flags: NSEvent.ModifierFlags,
+                             at time: TimeInterval) -> Bool
+        {
+            guard type == .flagsChanged, keyCode == UInt16(kVK_RightCommand) else { down = nil; return false }
+            if flags.rawValue & 0x10 != 0 {  // NX_DEVICERCMDKEYMASK: right ⌘ itself, not the left one
+                let alone = flags.intersection([.shift, .control, .option, .function]).isEmpty && flags.rawValue & 0x08 == 0
+                down = alone ? time : nil
+                return false
+            }
+            defer { down = nil }
+            return down.map { time - $0 < 0.5 } ?? false
+        }
+
+        static func selfTest() {
+            var d = Detector()
+            let right: NSEvent.ModifierFlags = [.command, .init(rawValue: 0x10)]
+            func cmd(_ flags: NSEvent.ModifierFlags, _ t: TimeInterval) -> Bool {
+                d.handle(.flagsChanged, keyCode: 54, flags: flags, at: t)
+            }
+            precondition(!cmd(right, 0) && cmd([], 0.1), "tap")
+            precondition(!cmd(right, 1) && !cmd([], 2), "long hold")
+            _ = cmd(right, 3)
+            _ = d.handle(.keyDown, keyCode: 8, flags: right, at: 3.1)
+            precondition(!cmd([], 3.2), "shortcut like ⌘C")
+            precondition(!cmd(right.union(.shift), 4) && !cmd(.shift, 4.1), "with another modifier")
+            precondition(!cmd(right.union(.init(rawValue: 0x08)), 5) && !cmd([.command, .init(rawValue: 0x08)], 5.1), "with left ⌘")
+        }
+    }
+
+    private var detector = Detector()
+    private var monitors: [Any?] = []
+
+    init(action: @escaping () -> Void) {
+        let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+        let handle: (NSEvent) -> Void = { [weak self] e in
+            let keyCode = e.type == .flagsChanged || e.type == .keyDown ? e.keyCode : 0
+            // Untrusted apps may not see other keys, so a shortcut would look like a tap.
+            if self?.detector.handle(e.type, keyCode: keyCode, flags: e.modifierFlags, at: e.timestamp) == true,
+               AXIsProcessTrusted() { action() }
+        }
+        monitors = [NSEvent.addGlobalMonitorForEvents(matching: mask, handler: handle),
+                    NSEvent.addLocalMonitorForEvents(matching: mask) { handle($0); return $0 }]
+        // String form of kAXTrustedCheckOptionPrompt: shows the system's "allow Accessibility" dialog if needed.
+        _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }
 }
 
@@ -377,6 +440,7 @@ enum OpenAI {
         Codex.selfTest()
         Toast.selfTest()
         WatchModel.selfTest()
+        RightCommandTap.Detector.selfTest()
         print("selftest ok")
     }
 }

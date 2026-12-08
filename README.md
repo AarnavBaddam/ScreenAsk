@@ -40,6 +40,8 @@ ScreenAsk lives in the menu bar (the eye icon at the top right of your screen).
 - **Ask:** press ⌥⇧Space, type a question or just press Return.
 - **Watch:** click the eye › **Start Watching**. The eye turns red. Answers pop up as notifications.
   Click the eye › **Stop Watching** to turn it off.
+  Or tap the **right ⌘** key alone to turn Watch on and off. Turning it off clears ScreenAsk's notifications.
+  This needs ScreenAsk turned on in System Settings › Privacy & Security › Accessibility; quit and reopen it after.
 - **Settings:** click the eye › **Settings…** to change the prompt, what the notification says,
   where notifications appear on screen, and how long they stay.
 

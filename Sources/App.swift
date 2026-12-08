@@ -16,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var statusItem: NSStatusItem!
     private var watchItem: NSMenuItem!
     private var hotKey: HotKey!
+    private var watchTap: RightCommandTap!
     private var onboarding: NSWindow?
     private var settingsWindow: NSWindow?
     private var panel: AskPanel?
@@ -27,11 +28,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         statusItem.button?.image = NSImage(systemSymbolName: "eye", accessibilityDescription: "ScreenAsk")
 
         hotKey = HotKey { [weak self] in self?.ask() }
+        watchTap = RightCommandTap { [weak self] in self?.toggleWatch() }
         Notify.request()
 
         let menu = NSMenu()
         menu.addItem(item("Ask About My Screen  \(HotKey.label)", #selector(ask)))
-        watchItem = item("Start Watching", #selector(toggleWatch))
+        watchItem = item("Start Watching  \(RightCommandTap.label)", #selector(toggleWatch))
         menu.addItem(watchItem)
         menu.addItem(item("Test Notification", #selector(testNotification)))
         menu.addItem(.separator())
@@ -81,7 +83,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // MARK: watch mode
 
     @objc func toggleWatch() {
-        if let watchModel { watchModel.stop(); self.watchModel = nil; setWatching(false); return }
+        if let watchModel {
+            watchModel.stop()
+            self.watchModel = nil
+            setWatching(false)
+            Notify.clear()
+            return
+        }
         guard Keychain.hasKey, Screen.allowed else { showOnboarding(); return }
         let model = WatchModel()  // headless: no window, just notifications
         model.start()
@@ -90,7 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func setWatching(_ on: Bool) {
-        watchItem.title = on ? "Stop Watching" : "Start Watching"
+        watchItem.title = "\(on ? "Stop" : "Start") Watching  \(RightCommandTap.label)"
         statusItem.button?.image = NSImage(systemSymbolName: on ? "eye.fill" : "eye",
                                            accessibilityDescription: on ? "ScreenAsk is watching" : "ScreenAsk")
         statusItem.button?.contentTintColor = on ? .systemRed : nil
