@@ -5,10 +5,16 @@ enum Install {
     static var runningFromDiskImage: Bool { Bundle.main.bundlePath.hasPrefix("/Volumes/") }
 
     /// Starts a fresh copy of the app (after it moves, or after Screen Recording is granted).
-    static func relaunch(_ url: URL = Bundle.main.bundleURL, args: [String] = [], thenRun extra: String = "") {
+    /// `detach`: a disk image to eject afterwards. Paths reach the shell as data ($0, $DETACH), never as script text.
+    static func relaunch(_ url: URL = Bundle.main.bundleURL, args: [String] = [], detach: String? = nil) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        p.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\" --args \"$@\"; \(extra)", url.path] + args
+        var script = "sleep 1; /usr/bin/open \"$0\" --args \"$@\""
+        if let detach {
+            script += "; sleep 2; /usr/bin/hdiutil detach -quiet \"$DETACH\""
+            p.environment = ProcessInfo.processInfo.environment.merging(["DETACH": detach]) { $1 }
+        }
+        p.arguments = ["-c", script, url.path] + args
         try? p.run()
         NSApp.terminate(nil)
     }
@@ -19,7 +25,7 @@ enum Install {
         if fm.fileExists(atPath: dest.path) { try fm.trashItem(at: dest, resultingItemURL: nil) }  // older copy
         try fm.copyItem(at: Bundle.main.bundleURL, to: dest)
         let volume = "/Volumes/" + Bundle.main.bundlePath.dropFirst(9).prefix { $0 != "/" }
-        relaunch(dest, args: ["--moved"], thenRun: "sleep 2; /usr/bin/hdiutil detach -quiet '\(volume)'")
+        relaunch(dest, args: ["--moved"], detach: volume)
     }
 }
 

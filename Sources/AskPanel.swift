@@ -95,6 +95,10 @@ struct AskView: View {
                                         Text("Looking at your screen…").foregroundStyle(.secondary)
                                     } else {
                                         Text(markdown(turn.answer)).textSelection(.enabled)
+                                            // Answers can echo text from the screen: open only web links.
+                                            .environment(\.openURL, OpenURLAction { url in
+                                                ["http", "https"].contains(url.scheme?.lowercased() ?? "") ? .systemAction : .discarded
+                                            })
                                     }
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
