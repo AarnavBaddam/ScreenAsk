@@ -58,7 +58,7 @@ PanelWindow {
         const last = turns.count - 1
         if (last < 0) return
         if (m.t === "askDelta") {
-            lastAnswer += m.text
+            lastAnswer = m.text  // the backend sends the whole answer so far, already cleaned
             turns.setProperty(last, "answer", lastAnswer)
         } else if (m.t === "askDone") {
             lastAnswer = m.text
