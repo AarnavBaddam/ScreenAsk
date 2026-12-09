@@ -5,6 +5,8 @@ Or turn on **Watch** and it answers each question that appears on your screen, o
 
 Works on any Mac with macOS 14 (Sonoma) or newer, Apple silicon or Intel.
 
+On Arch Linux with Hyprland? See [linux/README.md](linux/README.md).
+
 ## Download and install
 
 1. **[Download ScreenAsk.dmg](https://github.com/AarnavBaddam/ScreenAsk/releases/latest/download/ScreenAsk.dmg)**
