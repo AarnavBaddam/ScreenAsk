@@ -113,12 +113,17 @@ def main():
                 skip.touch()
                 continue
             skip.unlink(missing_ok=True)
+            # A reply came back: this is the final answer. Never fall through to the next AI, so the
+            # unsandboxable agy stays a true last resort -- only when Claude and Codex both fail, not when
+            # one of them answers without a letter. See [[no-agy-screen-input]].
             n = letter_to_n(answer)
             if n:
                 if not blink(n):      # LED not writable (setup not run): fall back to the badge so it isn't silent
                     q.flash(answer[:1].upper(), 1000)
-                return
-        q.flash("?", 1000)  # no answer from any AI
+            else:
+                q.flash("?", 1000)    # replied but no letter (no question on screen, or unsure)
+            return
+        q.flash("?", 1000)  # every AI failed
     finally:
         shot.unlink(missing_ok=True)
 

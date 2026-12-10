@@ -48,6 +48,7 @@ ShellRoot {
                 anchors.centerIn: parent
                 width: Math.min(implicitWidth, 200)
                 text: root.text
+                textFormat: Text.PlainText  // never interpret AI/screen text as markup
                 color: "#ffffff"
                 horizontalAlignment: Text.AlignHCenter
                 font.bold: true
