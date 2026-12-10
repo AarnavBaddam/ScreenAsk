@@ -13,6 +13,8 @@ import sys
 import time
 from pathlib import Path
 
+HERE = Path(__file__).resolve().parent
+FLASH = HERE / "flash.qml"  # tiny black badge overlay, our own notification
 STAMP = Path(os.environ.get("XDG_RUNTIME_DIR") or Path.home() / ".cache") / "screenask-alt-tap"
 LOG = STAMP.with_name("screenask-quick.log")
 WINDOW = 1.0  # seconds between the two taps
@@ -36,10 +38,24 @@ def notify(text, ms, source="-"):
             log.write(f"{time.strftime('%H:%M:%S')} {source} {text!r}\n")
     except OSError:
         pass
-    try:  # -e: transient, so it pops and goes without piling up in the notification center
+    if flash(text, ms):
+        return  # shown as our own black badge
+    try:  # fallback -e: transient, so it pops and goes without piling up in the notification center
         subprocess.run(["notify-send", "-e", "-a", "ScreenAsk", "-t", str(ms), text], check=False, timeout=5)
     except (OSError, subprocess.TimeoutExpired):
         pass  # no notification daemon: nothing else can show it
+
+
+def flash(text, ms):
+    """Show the answer as a tiny black badge, top-right, via our own one-shot Quickshell overlay (flash.qml).
+    Detached: it quits itself after ms. Returns False if Quickshell can't be launched, so notify-send still runs."""
+    try:
+        subprocess.Popen(["quickshell", "-p", str(FLASH)], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         env={**os.environ, "SCREENASK_FLASH": text, "SCREENASK_MS": str(ms)})
+        return True
+    except OSError:
+        return False
 
 
 def cli(s, args, folder, env=None, stdin=None):

@@ -59,41 +59,32 @@ PanelWindow {
         visible = false
     }
 
+    // Tiny square badge: just the answer letter(s) and the guess mark, nothing else.
     Card {
         id: card
-        width: 340
-        height: row.implicitHeight + 24
+        readonly property int pad: 5
+        width: Math.max(26, label.implicitWidth + pad * 2)
+        height: Math.max(26, label.implicitHeight + pad * 2)
+        radius: 7
         opacity: 0
+        color: "#cc000000"  // slightly see-through so it stays discreet
 
-        Row {
-            id: row
-            x: 12
-            y: 12
-            width: parent.width - 24
-            spacing: 10
-            Image {
-                source: Qt.resolvedUrl("icon.svg")
-                width: 28
-                height: 28
-                sourceSize: Qt.size(56, 56)
-            }
-            Column {
-                width: parent.width - 38
-                spacing: 2
-                Label { text: "ScreenAsk"; font.bold: true; font.pixelSize: 14 }
-                Label {
-                    width: parent.width
-                    text: win.message
-                    font.pixelSize: 13
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 6
-                    elide: Text.ElideRight
-                }
-            }
+        Label {
+            id: label
+            anchors.centerIn: parent
+            width: Math.min(implicitWidth, 200)
+            text: win.message
+            color: "#ffffff"
+            horizontalAlignment: Text.AlignHCenter
+            font.bold: true
+            font.pixelSize: 13
+            wrapMode: Text.Wrap
+            maximumLineCount: 3
+            elide: Text.ElideRight
         }
     }
 
-    NumberAnimation { id: fadeIn; target: card; property: "opacity"; to: 1; duration: 150 }
+    NumberAnimation { id: fadeIn; target: card; property: "opacity"; to: 0.85; duration: 150 }
     SequentialAnimation {
         id: fadeOut
         NumberAnimation { target: card; property: "opacity"; to: 0; duration: 250 }

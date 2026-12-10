@@ -5,7 +5,7 @@ import SwiftUI
 @main @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     static func main() {
-        if CommandLine.arguments.contains("--selftest") { OpenAI.selfTest(); return }
+        if CommandLine.arguments.contains("--selftest") { OpenAI.selfTest(); CapsAsk.selfTest(); return }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
@@ -17,6 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var watchItem: NSMenuItem!
     private var hotKey: HotKey!
     private var watchTap: RightCommandTap!
+    private var capsTap: CapsLockTap!
+    private let capsAsk = CapsAsk()
     private var onboarding: NSWindow?
     private var settingsWindow: NSWindow?
     private var panel: AskPanel?
@@ -29,12 +31,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         hotKey = HotKey { [weak self] in self?.ask() }
         watchTap = RightCommandTap { [weak self] in self?.toggleWatch() }
+        capsTap = CapsLockTap { [weak self] in self?.capsAsk.run() }
         Notify.request()
 
         let menu = NSMenu()
         menu.addItem(item("Ask About My Screen  \(HotKey.label)", #selector(ask)))
         watchItem = item("Start Watching  \(RightCommandTap.label)", #selector(toggleWatch))
         menu.addItem(watchItem)
+        menu.addItem(item("Blink Answer on Caps LED  \(CapsLockTap.label)", #selector(capsAnswer)))
         menu.addItem(item("Test Notification", #selector(testNotification)))
         menu.addItem(.separator())
         menu.addItem(item("Settings…", #selector(showSettings), key: ",", target: nil))
@@ -105,6 +109,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     // MARK: setup
+
+    @objc func capsAnswer() { capsAsk.run() }
 
     @objc func testNotification() { Notify.test() }
 
