@@ -7,6 +7,7 @@ Caps Lock (keyd handles that). Reuses quickask.py's AI callers with a stricter o
 import fcntl
 import glob
 import os
+import re
 import struct
 import sys
 import time
@@ -80,10 +81,15 @@ def blink(n):
 
 
 def letter_to_n(answer):
-    for ch in answer:
-        if ch.isalpha():
-            return ord(ch.upper()) - 64  # A=1 ... Z=26
-    return 0
+    """A=1 ... Z=26. Always guesses when there is any letter: a lone letter ("B", "(B)") wins, then the last
+    standalone capital in a wordy reply ("The answer is B." -> B), then the first letter at all. 0 = no letter."""
+    core = "".join(ch for ch in answer if ch.isascii() and ch.isalnum())
+    if len(core) == 1 and core.isalpha():
+        pick = core
+    else:
+        caps = re.findall(r"\b[A-Z]\b", answer)
+        pick = caps[-1] if caps else next((c for c in core if c.isalpha()), "")
+    return ord(pick.upper()) - 64 if pick else 0
 
 
 def main():
@@ -116,22 +122,24 @@ def main():
             # A reply came back: this is the final answer. Never fall through to the next AI, so the
             # unsandboxable agy stays a true last resort -- only when Claude and Codex both fail, not when
             # one of them answers without a letter. See [[no-agy-screen-input]].
+            q.log(answer, f"caps-{name}")
             n = letter_to_n(answer)
             if n:
-                if not blink(n):      # LED not writable (setup not run): fall back to the badge so it isn't silent
-                    q.flash(answer[:1].upper(), 1000)
-            else:
-                q.flash("?", 1000)    # replied but no letter (no question on screen, or unsure)
+                blink(n)  # the LED is the only output: never a notification, even when it can't blink
             return
-        q.flash("?", 1000)  # every AI failed
+        q.log("all AIs failed", "caps-error")  # silent on purpose: no blink means no answer
+    except Exception as e:  # no screenshot or anything else: stay silent, but leave a trace in the log
+        q.log(repr(e), "caps-error")
     finally:
         shot.unlink(missing_ok=True)
 
 
 def selftest():
     assert letter_to_n("A") == 1 and letter_to_n("c") == 3 and letter_to_n("Z") == 26
-    assert letter_to_n("The answer is B.") == 20  # first alpha is "T"; prompt prevents this, but be deterministic
-    assert letter_to_n("123") == 0 and letter_to_n("") == 0
+    assert letter_to_n("B.") == 2 and letter_to_n("(D)") == 4 and letter_to_n(" b ") == 2
+    assert letter_to_n("The answer is B.") == 2 and letter_to_n("I think C") == 3  # wordy: still guesses
+    assert letter_to_n("sorry") == 19  # no standalone capital: first letter, a guess beats nothing
+    assert letter_to_n("123") == 0 and letter_to_n("") == 0 and letter_to_n("É") == 0 and letter_to_n("?") == 0
     print("selftest ok")
 
 

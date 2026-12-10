@@ -30,14 +30,18 @@ QUESTION = ("Answer the question on my screen. Reply with only the final answer 
             "If there is nothing to answer at all, reply with only ?")
 
 
-def notify(text, ms, source="-"):
-    try:  # last answers, for debugging; a log problem must never stop the notification
+def log(text, source="-"):
+    try:  # last answers, for debugging; a log problem must never stop the answer
         if LOG.exists() and LOG.stat().st_size > 256_000:
             LOG.unlink()
-        with open(LOG, "a") as log:
-            log.write(f"{time.strftime('%H:%M:%S')} {source} {text!r}\n")
+        with open(LOG, "a") as f:
+            f.write(f"{time.strftime('%H:%M:%S')} {source} {text!r}\n")
     except OSError:
         pass
+
+
+def notify(text, ms, source="-"):
+    log(text, source)
     if flash(text, ms):
         return  # shown as our own black badge
     try:  # fallback -e: transient, so it pops and goes without piling up in the notification center
@@ -167,9 +171,12 @@ def main():
                 notify(answer, 1000, name)
                 return
             errors.append(f"{name}: empty answer")
-        notify("ScreenAsk: " + " | ".join(errors), 4000, "error")
+        # A tiny "!" badge, not the error text: a long sentence on screen draws attention. Details go to the log.
+        log(" | ".join(errors), "error")
+        notify("!", 1000, "error")
     except Exception as e:  # any failure should still say something, not vanish
-        notify(f"ScreenAsk: {e}", 3000, "error")
+        log(repr(e), "error")
+        notify("!", 1000, "error")
     finally:
         shot.unlink(missing_ok=True)
 

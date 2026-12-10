@@ -22,16 +22,18 @@ EOF
 systemctl enable --now keyd
 keyd reload 2>/dev/null || true
 
-# 2. Let this user write the Caps Lock LED (needed to blink it). 0666 on the brightness attribute only.
-cat > /etc/udev/rules.d/99-screenask-capsled.rules <<'EOF'
-ACTION=="add", SUBSYSTEM=="leds", KERNEL=="*capslock*", RUN+="/bin/chmod 0666 /sys/class/leds/%k/brightness"
-EOF
-udevadm control --reload
-chmod 0666 /sys/class/leds/*capslock*/brightness 2>/dev/null || true
+# 2. capsask.py blinks the LED by writing to the keyboard's /dev/input/eventN, which needs the input group.
+#    (Note: the input group can also read every keystroke. That is the cost of blinking without root.)
+user="${SUDO_USER:-}"
+if [ -n "$user" ] && ! id -nG "$user" | grep -qw input; then
+    usermod -aG input "$user"
+    echo "added $user to the input group: log out and back in before the LED can blink."
+fi
 
 echo "caps setup done. Test: tap Caps (should NOT toggle) -> screenshot+AI -> LED blinks the letter."
 echo "Shift+Caps still toggles Caps Lock normally."
 
 # --- undo (run as root to revert) ---
 # systemctl disable --now keyd; pacman -Rns keyd
-# rm /etc/keyd/default.conf /etc/udev/rules.d/99-screenask-capsled.rules; udevadm control --reload
+# rm /etc/keyd/default.conf; gpasswd -d "$SUDO_USER" input
+# older setups also wrote /etc/udev/rules.d/99-screenask-capsled.rules: rm it, then udevadm control --reload
