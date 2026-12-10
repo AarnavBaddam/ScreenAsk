@@ -6,6 +6,11 @@ The same app as the Mac version, for Arch Linux on Hyprland. Built for the Serpa
 - **Watch:** tap **right Super** on its own. ScreenAsk answers each question that appears on your screen, one at a time, top to bottom.
   The tray eye turns red. Tap right Super again to stop. Stopping is silent and clears ScreenAsk's popups.
 - **Tray:** click the eye in your bar's tray for Ask, Watch, Settings, API Keys, the Codex sign-in, Setup and Quit.
+- **Quick ask:** double-tap **Alt**. `quickask.py` screenshots the focused monitor, asks Codex (then Claude if Codex fails),
+  and flashes the short answer for one second. Bind it in Hyprland on Alt release, for example
+  `hl.bind("ALT + Alt_L", hl.dsp.exec_cmd("/path/to/linux/quickask.py"), { release = true })`.
+  Each AI gets 45 seconds; one that fails is skipped for 10 minutes. Neither can read your files or browse the web.
+  Recent answers are logged to `$XDG_RUNTIME_DIR/screenask-quick.log`.
 
 ## Install
 

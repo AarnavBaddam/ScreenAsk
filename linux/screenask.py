@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
@@ -254,7 +255,8 @@ def openai_ask(question, image, previous_id, key):
 
 CODEX_INSTRUCTIONS = INSTRUCTIONS + " Answer only from the attached screenshot. Do not run commands, read files or edit anything."
 # Speed: low reasoning, the fast tier, and none of Codex's agent tools (a screenshot question needs none).
-CODEX_FAST = ["-c", 'model_reasoning_effort="low"', "-c", 'service_tier="fast"'] + [
+# No web search either: text on screen could steer it into sending what it sees to a site.
+CODEX_FAST = ["-c", 'model_reasoning_effort="low"', "-c", 'service_tier="fast"', "-c", 'web_search="disabled"'] + [
     a for f in ["plugins", "apps", "multi_agent", "shell_tool", "unified_exec", "skill_search", "browser_use",
                 "computer_use", "image_generation", "hooks", "goals", "shell_snapshot", "tool_suggest", "view_image",
                 "in_app_browser", "skill_mcp_dependency_install"] for a in ("--disable", f)]
@@ -291,8 +293,17 @@ def codex_command(args):
     return [shell, "-lc", 'exec codex "$@"', "codex", *args]
 
 
-def codex_ask(question, image, thread_id, keep):
-    """Runs one Codex turn. keep=False (Watch) leaves no session on disk. A follow-up resumes the thread."""
+def kill_group(p):
+    """Kills a process started with start_new_session and everything it spawned, so no child keeps its pipes open."""
+    try:
+        os.killpg(p.pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def codex_ask(question, image, thread_id, keep, timeout=90):
+    """Runs one Codex turn. keep=False (Watch) leaves no session on disk. A follow-up resumes the thread.
+    A turn that takes longer than `timeout` seconds is killed, so a hung Codex can't block forever."""
     folder = RUNTIME / "codex"
     private_dir(folder)
     name = f"{os.getpid()}-{time.monotonic_ns()}"
@@ -306,10 +317,14 @@ def codex_ask(question, image, thread_id, keep):
     else:
         shot.write_bytes(image)
         args += ["-s", "read-only", "-C", str(folder), "-i", str(shot), "-"]  # "-": prompt on stdin
-    p = None
+    p = deadline = None
     try:
         with open(errlog, "wb") as err:
-            p = subprocess.Popen(codex_command(args), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err)
+            p = subprocess.Popen(codex_command(args), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
+                                 start_new_session=True)
+        deadline = threading.Timer(timeout, kill_group, (p,))
+        deadline.daemon = True
+        deadline.start()
         p.stdin.write((question if thread_id else CODEX_INSTRUCTIONS + "\n\n" + question).encode())
         p.stdin.close()
         answered, last_error = False, None
@@ -324,14 +339,19 @@ def codex_ask(question, image, thread_id, keep):
             else:
                 yield event
         p.wait()
+        if p.returncode == -signal.SIGKILL:
+            raise AppError(f"Codex didn't answer within {timeout} seconds.")
         if p.returncode == 127:
             raise AppError("Codex CLI not found. Install it (npm i -g @openai/codex), then run codex login in a terminal.")
         if not answered or p.returncode != 0:
             lines = [l for l in errlog.read_text(errors="replace").splitlines() if "rmcp" not in l and not l.startswith("Reading prompt")]
             raise AppError(last_error or (lines[-1] if lines else f"Codex exited with status {p.returncode}. Run codex login in a terminal."))
     finally:  # also when the caller stops reading (Watch turned off, panel closed)
+        if deadline:
+            deadline.cancel()
         if p and p.poll() is None:
-            p.terminate()
+            kill_group(p)
+            p.wait()
         shot.unlink(missing_ok=True)
         errlog.unlink(missing_ok=True)
 
