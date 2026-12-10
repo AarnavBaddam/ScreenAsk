@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Double-tap Alt: screenshot the focused monitor, ask an AI, flash the answer for one second.
 
-Hyprland runs this on every Alt tap. Only a second tap within 1 s asks. Tries Codex, then Claude,
-and shows the first answer. Reuses screenask.py for the screenshot and the Codex call.
+Hyprland runs this on every Alt tap. Only a second tap within 1 s asks. Tries Claude, then Codex, then
+Gemini (agy), and shows the first answer. An answer ending in ? is a guess. Reuses screenask.py for the screenshot and the Codex call.
 """
 import base64
 import fcntl
@@ -18,12 +18,14 @@ LOG = STAMP.with_name("screenask-quick.log")
 WINDOW = 1.0  # seconds between the two taps
 COOLDOWN = 600  # seconds to skip an AI after it fails (out of usage, signed out)
 TIMEOUT = 45  # seconds each AI gets before the next one is tried
+AGY_MODEL = "gemini-4-hydrogen-low"  # fastest; `agy models` lists the others
 QUESTION = ("Answer the question on my screen. Reply with only the final answer in its simplest form: "
             "a word, number, letter or short phrase. No explanation, no Markdown. "
             "If it is multiple choice, reply with only the letter of the correct option. When the options "
             "have no letters, call them A, B, C and so on from top to bottom. "
             "Never explain or ask for another screenshot: if part of it is cut off or unclear, give your best "
-            "guess in the same short form. If there is nothing to answer at all, reply with only ?")
+            "guess in the same short form. If you are not sure of the answer, put ? right after it, for example B? "
+            "If there is nothing to answer at all, reply with only ?")
 
 
 def notify(text, ms, source="-"):
@@ -90,9 +92,15 @@ def ask_claude(s, shot):
     return claude_result(out)
 
 
-# No Gemini (agy): it reads any file and fetches any URL even with --sandbox and deny rules,
-# so a question on a web page could make it send your files away.
-AIS = [("Codex", ask_codex), ("Claude", ask_claude)]
+def ask_agy(s, shot):
+    # Antigravity CLI: Google sign-in (Gemini plan). Absolute path: a bare file name got "Use an absolute path." back.
+    # Risk: agy reads any file and fetches any URL even with --sandbox and deny rules, so text on screen could make it
+    # send your files away. Kept last, for when Claude and Codex both fail.
+    return cli(s, ["agy", "-p", f"{QUESTION} @{shot}", "--model", AGY_MODEL, "--sandbox",
+                   "--disable-slash-commands"], shot.parent)
+
+
+AIS = [("Claude", ask_claude), ("Codex", ask_codex), ("Gemini", ask_agy)]
 
 
 def cooling(skip):
@@ -103,7 +111,7 @@ def cooling(skip):
 
 
 def main():
-    # Hyprland's PATH lacks ~/.local/bin, where codex and claude live
+    # Hyprland's PATH lacks ~/.local/bin, where claude, codex and agy live
     os.environ["PATH"] = f"{Path.home() / '.local/bin'}:{os.environ.get('PATH', '')}"
     now = time.time()
     try:
