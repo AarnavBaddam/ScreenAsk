@@ -146,7 +146,15 @@ enum Notify {
 enum Screen {
     static var allowed: Bool { CGPreflightScreenCaptureAccess() }
 
-    static func requestAccess() {
+    /// `reset`: first clear ScreenAsk's own entry. macOS ties the permission to the app's signature, so an entry left by a
+    /// differently signed version shows as on in Settings but never applies to this one, however often the user relaunches.
+    static func requestAccess(reset: Bool) {
+        if reset, let id = Bundle.main.bundleIdentifier {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            p.arguments = ["reset", "ScreenCapture", id]
+            do { try p.run(); p.waitUntilExit() } catch { NSLog("ScreenAsk permission reset: \(error)") }
+        }
         _ = CGRequestScreenCaptureAccess()  // adds ScreenAsk to the Settings list
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
     }

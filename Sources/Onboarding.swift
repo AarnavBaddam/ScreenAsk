@@ -9,7 +9,8 @@ enum Install {
     static func relaunch(_ url: URL = Bundle.main.bundleURL, args: [String] = [], detach: String? = nil) {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        var script = "sleep 1; /usr/bin/open \"$0\" --args \"$@\""
+        // Wait for this copy to quit, then force a new process (-n): `open` alone may just focus one that's still running.
+        var script = "for i in $(seq 50); do kill -0 $PPID 2>/dev/null || break; sleep 0.2; done; /usr/bin/open -n \"$0\" --args \"$@\""
         if let detach {
             script += "; sleep 2; /usr/bin/hdiutil detach -quiet \"$DETACH\""
             p.environment = ProcessInfo.processInfo.environment.merging(["DETACH": detach]) { $1 }
@@ -189,7 +190,8 @@ struct OnboardingView: View {
                 Label("Screen access is on", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green).font(.title3)
             } else {
-                Button("Open System Settings") { Screen.requestAccess(); asked = true }
+                // Reset only on the first click: later ones must not undo a switch the user just turned on.
+                Button("Open System Settings") { Screen.requestAccess(reset: !asked); asked = true }
                     .controlSize(.large)
                 if asked {
                     VStack(alignment: .leading, spacing: 6) {
@@ -207,7 +209,7 @@ struct OnboardingView: View {
                 if allowed {
                     primary("Continue") { step = 3 }
                 } else {
-                    Button("Relaunch") { Install.relaunch() }.controlSize(.large).disabled(!asked)
+                    Button("Relaunch") { Install.relaunch() }.controlSize(.large)
                 }
             }
         }
