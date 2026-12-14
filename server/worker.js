@@ -3,6 +3,10 @@
 // GET  /admin                 dashboard page (asks for the admin token in the browser)
 // GET  /api/licenses[?cursor] one page of licenses, 100 per page (Bearer ADMIN_TOKEN)
 // POST /api/licenses/:id      set {disabled: bool} and/or {expires: "YYYY-MM-DD"} (Bearer ADMIN_TOKEN)
+//
+// KV: lic:<id> is the copy's record, rewritten by every check. adm:<id> holds what the admin decided
+// ({disabled, expires}) and always wins. Only the admin writes it: KV reads can be a minute old, so a check
+// that wrote it back could undo a "Turn off".
 
 const TRIAL_DAYS = 7;
 const UNAPPROVED_TTL_S = 30 * 86400; // trials that are never approved are deleted after 30 days idle
@@ -17,6 +21,9 @@ const json = (obj, status = 200) =>
     status,
     headers: { "content-type": "application/json", "cache-control": "no-store" },
   });
+
+// The record with the admin's decision applied.
+const withAdmin = (rec, adm) => (adm ? { ...rec, ...adm, approved: true } : rec);
 
 // Display fields live in KV metadata so the admin list needs no per-record reads.
 function metaOf(rec) {
@@ -45,7 +52,11 @@ async function check(req, env) {
   const name = String(body?.name ?? "").trim().slice(0, 120);
   if (!ID_RE.test(machine) || !name) return json({ error: "bad request" }, 400);
 
-  let rec = await env.LICENSES.get("lic:" + machine, "json");
+  const [saved, adm] = await Promise.all([
+    env.LICENSES.get("lic:" + machine, "json"),
+    env.LICENSES.get("adm:" + machine, "json"),
+  ]);
+  let rec = saved;
   if (!rec) {
     rec = {
       name,
@@ -55,6 +66,7 @@ async function check(req, env) {
       approved: false,
     };
   }
+  rec = withAdmin(rec, adm);
   rec.name = name;
   rec.lastSeen = new Date().toISOString();
   rec.version = String(body.version ?? "").slice(0, 20);
@@ -83,13 +95,20 @@ function isAdmin(req, env) {
 async function listLicenses(url, env) {
   const cursor = url.searchParams.get("cursor") || undefined;
   const page = await env.LICENSES.list({ prefix: "lic:", cursor, limit: PAGE });
-  const items = page.keys.map((k) => ({ id: k.name.slice(4), ...(k.metadata ?? {}) }));
+  const ids = page.keys.map((k) => k.name.slice(4));
+  // One bulk read (at most 100 keys, same as PAGE).
+  const adm = ids.length ? await env.LICENSES.get(ids.map((id) => "adm:" + id), "json") : new Map();
+  const items = page.keys.map((k, i) => ({ id: ids[i], ...withAdmin(k.metadata ?? {}, adm.get("adm:" + ids[i])) }));
   return json({ items, cursor: page.list_complete ? null : page.cursor });
 }
 
 async function updateLicense(id, req, env) {
-  const rec = await env.LICENSES.get("lic:" + id, "json");
-  if (!rec) return json({ error: "not found" }, 404);
+  const [saved, adm] = await Promise.all([
+    env.LICENSES.get("lic:" + id, "json"),
+    env.LICENSES.get("adm:" + id, "json"),
+  ]);
+  if (!saved) return json({ error: "not found" }, 404);
+  const rec = withAdmin(saved, adm);
   const body = await req.json().catch(() => ({}));
   if (typeof body.disabled === "boolean") rec.disabled = body.disabled;
   if (typeof body.expires === "string") {
@@ -97,8 +116,9 @@ async function updateLicense(id, req, env) {
     const t = Date.parse(day);
     if (Number.isNaN(t)) return json({ error: "bad date" }, 400);
     rec.expires = new Date(t).toISOString();
-    rec.approved = true; // an admin set a date: keep the record (no idle expiry)
   }
+  rec.approved = true; // the admin decided something: keep the record (no idle expiry), or a copy turned off could come back as a new trial
+  await env.LICENSES.put("adm:" + id, JSON.stringify({ disabled: rec.disabled, expires: rec.expires }));
   await saveLicense(env, id, rec);
   return json({ id, ...metaOf(rec) });
 }
@@ -163,8 +183,10 @@ function status(rec) {
   if (rec.disabled) return "off";
   return Date.now() < Date.parse(rec.expires) ? "active" : "expired";
 }
-function update(id, body) {
-  return api("/api/licenses/" + id, { method: "POST", body: JSON.stringify(body) }).then(function () { return load(true); });
+// Sends both fields, and shows the server's answer instead of reloading the list: a read right after a write can be a minute old.
+function update(tr, rec, disabled, expires) {
+  api("/api/licenses/" + rec.id, { method: "POST", body: JSON.stringify({ disabled: disabled, expires: expires }) })
+    .then(function (saved) { tr.replaceWith(row(saved)); $("#msg").textContent = "Saved"; }).catch(showErr);
 }
 function row(rec) {
   var tr = document.createElement("tr");
@@ -179,10 +201,10 @@ function row(rec) {
   var act = document.createElement("td");
   var save = document.createElement("button");
   save.textContent = "Save date";
-  save.onclick = function () { update(rec.id, { expires: date.value }).catch(showErr); };
+  save.onclick = function () { update(tr, rec, rec.disabled, date.value); };
   var tog = document.createElement("button");
   tog.textContent = rec.disabled ? "Turn on" : "Turn off";
-  tog.onclick = function () { update(rec.id, { disabled: !rec.disabled }).catch(showErr); };
+  tog.onclick = function () { update(tr, rec, !rec.disabled, rec.expires); };
   act.appendChild(save);
   act.appendChild(tog);
   tr.appendChild(cell(rec.name));

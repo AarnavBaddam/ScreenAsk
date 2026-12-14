@@ -1,14 +1,13 @@
 import Foundation
 
 /// License check. The developer's server decides whether this copy may answer.
-/// Set up with a name, checked once a day. Users can turn the check off in the menu;
+/// Set up with a name, checked about once a day. Users can turn the check off in the menu;
 /// turning it off also turns off the enforcement, and the app says so.
 enum License {
-    /// Your deployed license Worker (see server/README.md). Replace before shipping.
+    /// Your deployed license Worker (see server/README.md).
     static let server = URL(string: "https://screenask-license.cherrybaddam1981.workers.dev")!
     /// Answers keep working this long without a successful check (offline, server down).
     static let graceSeconds: TimeInterval = 7 * 86400
-    static let checkEvery: TimeInterval = 86400
 
     private static let d = UserDefaults.standard
 
@@ -16,6 +15,9 @@ enum License {
         get { d.string(forKey: "licenseName") }
         set { d.set(newValue, forKey: "licenseName") }
     }
+
+    /// Setup's Welcome step hasn't been done: the server doesn't know this copy yet.
+    static var needsName: Bool { enabled && (name ?? "").isEmpty }
 
     /// Random ID for this Mac, made once. Not tied to hardware.
     static var machineID: String {
@@ -45,6 +47,9 @@ enum License {
         set { d.set(newValue, forKey: "licenseMessage") }
     }
 
+    /// The last successful check is a day old, or there hasn't been one.
+    static var checkDue: Bool { lastCheck.map { Date().timeIntervalSince($0) >= 86400 } ?? true }
+
     /// May ScreenAsk answer right now?
     static var allowed: Bool {
         guard enabled else { return true }
@@ -54,6 +59,7 @@ enum License {
 
     /// What to tell the user when `allowed` is false.
     static var blockedMessage: String {
+        if lastCheck == nil { return "ScreenAsk couldn't reach the license server to activate. Check your internet connection and try again." }
         if !serverActive { return serverMessage ?? "Your ScreenAsk license has ended. Contact the developer to renew it." }
         return "ScreenAsk couldn't check your license for 7 days. Connect to the internet to keep using it."
     }
@@ -61,7 +67,7 @@ enum License {
     /// Setup: saves the name, checks with the server. Returns the message to show, or nil when the license is active.
     static func activate(name: String) async -> String? {
         self.name = name
-        enabled = true
+        guard enabled else { return nil }  // the user turned the check off: Setup must not turn it back on
         if let error = await check() { return error }
         return serverActive ? nil : blockedMessage
     }
@@ -83,13 +89,13 @@ enum License {
             guard (resp as? HTTPURLResponse)?.statusCode == 200,
                   let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let active = obj["active"] as? Bool
-            else { return "License server error. ScreenAsk will retry." }
+            else { return "The license server had a problem. Try again in a minute." }
             serverActive = active
             serverMessage = obj["message"] as? String
             lastCheck = Date()
             return nil
         } catch {
-            return "Couldn't reach the license server. ScreenAsk will retry."
+            return "Couldn't reach the license server. Check your internet connection and try again."
         }
     }
 }

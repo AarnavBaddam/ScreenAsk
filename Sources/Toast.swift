@@ -51,6 +51,7 @@ enum Toast {
     static func show(_ text: String, at position: Position = Settings.toastPosition,
                      for seconds: Double = Settings.toastSeconds)
     {
+        guard let screen = NSScreen.underMouse else { return }  // no display connected
         panel?.orderOut(nil)
         let view = NSHostingView(rootView: ToastView(text: text))
         let size = view.fittingSize
@@ -63,7 +64,6 @@ enum Toast {
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         p.ignoresMouseEvents = true
         p.contentView = view
-        let screen = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
         p.setFrameOrigin(origin(position, size: size, in: screen.visibleFrame))
         p.alphaValue = 0
         p.orderFrontRegardless()
@@ -101,6 +101,11 @@ enum Toast {
         precondition(origin(.bottomLeft, size: s, in: f) == CGPoint(x: 16, y: 16))
         precondition(origin(.left, size: s, in: f) == CGPoint(x: 16, y: 375))
     }
+}
+
+extension NSScreen {
+    /// nil only while no display is connected.
+    static var underMouse: NSScreen? { screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? main ?? screens.first }
 }
 
 private struct ToastView: View {

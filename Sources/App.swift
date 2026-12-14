@@ -8,6 +8,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if CommandLine.arguments.contains("--selftest") { OpenAI.selfTest(); return }
         Keychain.neverPrompt()
         let app = NSApplication.shared
+        Install.quitOtherCopies()
         let delegate = AppDelegate()
         app.delegate = delegate
         app.setActivationPolicy(.accessory)  // menu bar only, no Dock icon
@@ -23,6 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var panel: AskPanel?
     private var askModel: AskModel?
     private var watchModel: WatchModel?
+    private var capturing = false
+    private var checkingLicense = false
 
     func applicationDidFinishLaunching(_ note: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -30,7 +33,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         hotKey = HotKey { [weak self] in self?.ask() }
         watchTap = RightCommandTap { [weak self] in self?.toggleWatch() }
-        Notify.request()
+        if Settings.toastPosition == .system { Notify.request() }  // ScreenAsk's own notifications need no permission
+        NSApp.mainMenu = editMenu()
 
         let menu = NSMenu()
         menu.addItem(item("Ask About My Screen  \(HotKey.label)", #selector(ask)))
@@ -48,22 +52,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         statusItem.menu = menu
 
         if !UserDefaults.standard.bool(forKey: "onboarded") || !Keychain.hasKey || !Screen.allowed
-            || Install.runningFromDiskImage
+            || Install.runningFromDiskImage || Install.translocated || License.needsName
         {
             showOnboarding()
         }
 
-        // License: check at launch and once a day. A lapsed license stops Watch.
-        let checkLicense = { [weak self] in
-            _ = Task { @MainActor in
-                await License.check()
-                if !License.allowed, let self, self.watchModel != nil { self.toggleWatch() }
-            }
-        }
+        // License: check at launch, then daily. Timers stop while the Mac sleeps, so look hourly whether a day has passed.
         checkLicense()
-        licenseTimer = Timer.scheduledTimer(withTimeInterval: License.checkEvery, repeats: true) { _ in checkLicense() }
+        licenseTimer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
+            Task { @MainActor in if License.checkDue { self?.checkLicense() } }
+        }
     }
     private var licenseTimer: Timer?
+
+    /// A lapsed license stops Watch.
+    private func checkLicense() {
+        Task {
+            await License.check()
+            if !License.allowed, watchModel != nil { toggleWatch() }
+        }
+    }
+
+    /// Runs `action` if the license allows it. If not, asks the server again first: it may have been renewed since the last check.
+    private func whenLicensed(_ action: @escaping () -> Void) {
+        if License.allowed { return action() }
+        if License.needsName { return showOnboarding(step: 0) }
+        guard !checkingLicense else { return }
+        checkingLicense = true
+        Task {
+            await License.check()
+            checkingLicense = false
+            if License.allowed { action() } else { showLicenseBlocked() }
+        }
+    }
+
+    /// Never visible (ScreenAsk has no menu bar of its own), but ⌘V, ⌘C, ⌘W and so on only work if a menu defines them.
+    private func editMenu() -> NSMenu {
+        let edit = NSMenu(title: "Edit")
+        for (title, action, key) in [
+            ("Undo", Selector(("undo:")), "z"), ("Redo", Selector(("redo:")), "Z"),
+            ("Cut", #selector(NSText.cut(_:)), "x"), ("Copy", #selector(NSText.copy(_:)), "c"),
+            ("Paste", #selector(NSText.paste(_:)), "v"), ("Select All", #selector(NSText.selectAll(_:)), "a"),
+            ("Close", #selector(NSWindow.performClose(_:)), "w"),
+        ] {
+            edit.addItem(NSMenuItem(title: title, action: action, keyEquivalent: key))  // no target: the focused field
+        }
+        let main = NSMenu(), holder = NSMenuItem()
+        holder.submenu = edit
+        main.addItem(holder)
+        return main
+    }
+
+    /// Brings ScreenAsk forward first; otherwise the alert can open behind the app in use.
+    @discardableResult
+    private func run(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        NSApp.activate()
+        return alert.runModal()
+    }
 
     /// Opening the app again from Finder or Spotlight shows Setup instead of doing nothing.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -75,18 +120,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc func ask() {
         if let panel, panel.isVisible { panel.close(); return }  // hotkey toggles
-        guard License.allowed else { showLicenseBlocked(); return }
+        whenLicensed { [weak self] in self?.openPanel() }
+    }
+
+    private func openPanel() {
         guard Keychain.hasKey, Screen.allowed else { showOnboarding(); return }
+        guard !capturing, panel == nil else { return }  // a second press while the screenshot is taken would open a second panel
+        capturing = true
         Task {
+            defer { capturing = false }
             let shot: Shot
             do { shot = try await Screen.capture() } catch {
-                NSAlert(error: error).runModal()
+                run(NSAlert(error: error))
                 return
             }
+            guard let f = NSScreen.underMouse?.visibleFrame else { return }
             let model = AskModel(image: shot.jpeg)
             let p = makePanel(AskView(model: model) { [weak self] in self?.panel?.close() })
             // Upper third of the screen under the mouse, like Spotlight.
-            let f = mouseScreen().visibleFrame
             p.setFrameTopLeftPoint(NSPoint(x: f.midX - p.frame.width / 2, y: f.maxY - f.height * 0.22))
             p.makeKeyAndOrderFront(nil)
             panel = p
@@ -104,8 +155,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             Notify.clear()
             return
         }
-        guard License.allowed else { showLicenseBlocked(); return }
+        whenLicensed { [weak self] in self?.startWatch() }
+    }
+
+    private func startWatch() {
+        guard watchModel == nil else { return }
         guard Keychain.hasKey, Screen.allowed else { showOnboarding(); return }
+        RightCommandTap.askForAccessOnce()
         let model = WatchModel()  // headless: no window, just notifications
         model.start()
         watchModel = model
@@ -133,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         alert.informativeText = License.blockedMessage
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Setup…")
-        if alert.runModal() == .alertSecondButtonReturn { showOnboarding(step: 0) }
+        if run(alert) == .alertSecondButtonReturn { showOnboarding(step: 0) }
     }
 
     /// Menu: turns the license check on or off. Off also turns off the enforcement.
@@ -144,33 +200,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             alert.informativeText = "ScreenAsk will run without checking your license, and the developer's license controls will no longer apply to this copy."
             alert.addButton(withTitle: "Turn Off")
             alert.addButton(withTitle: "Cancel")
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            guard run(alert) == .alertFirstButtonReturn else { return }
             License.enabled = false
         } else {
             License.enabled = true
-            Task { @MainActor in await License.check() }
+            if License.needsName { showOnboarding(step: 0) } else { checkLicense() }
         }
     }
 
     @objc func toggleCodex() {
+        if Codex.signingIn { Codex.cancelSignIn(); return }
         if Settings.useCodex {
             Settings.useCodex = false
             if !Keychain.hasKey { showOnboarding(step: 1) }  // switched off with no key saved
             return
         }
         Task { @MainActor in  // turning on: sign in with ChatGPT (OAuth) first if needed
-            if let problem = await Codex.enable() {
+            if let problem = await Codex.enable(), problem != Codex.cancelled {
                 let alert = NSAlert()
                 alert.messageText = "Couldn't turn on Codex sign-in"
                 alert.informativeText = problem
-                alert.runModal()
+                run(alert)
             }
         }
     }
 
     /// Keeps the codex-p checkmark current, however it was last changed (menu or Setup).
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-        if menuItem.action == #selector(toggleCodex) { menuItem.state = Settings.useCodex ? .on : .off }
+        if menuItem.action == #selector(toggleCodex) {
+            menuItem.state = Settings.useCodex ? .on : .off
+            menuItem.title = Codex.signingIn ? "Cancel Codex Sign-In" : "Use Codex Sign-In (codex-p)"
+        }
         if menuItem.action == #selector(toggleLicenseCheck) { menuItem.state = License.enabled ? .on : .off }
         return true
     }
@@ -250,10 +310,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         p.layoutIfNeeded()
         NSApp.unhideWithoutActivation()  // Setup hides the app; a hidden app can't show panels
         return p
-    }
-
-    private func mouseScreen() -> NSScreen {
-        NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main!
     }
 
     private func item(_ title: String, _ action: Selector, key: String = "", target: AnyObject? = nil) -> NSMenuItem {

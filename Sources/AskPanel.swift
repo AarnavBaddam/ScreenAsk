@@ -42,6 +42,7 @@ final class AskModel: ObservableObject {
                 lastID = id ?? lastID
                 let (shown, note) = Notify.split(turns[index].answer)
                 turns[index].answer = shown.isEmpty ? (note ?? "") : shown  // a NOTIFY-only reply would leave the placeholder up
+                guard !turns[index].answer.isEmpty else { throw AppError("No answer came back. Try asking again.") }
                 Notify.post(note ?? "Answer ready")
             } catch {
                 if !Task.isCancelled { turns[index].error = error.localizedDescription }

@@ -1,7 +1,7 @@
 # ScreenAsk license server
 
 A Cloudflare Worker that records each copy's name and checks whether its license is active.
-The app checks once a day and at launch. Users see the check in setup and can turn it off in the menu
+The app checks at launch and about once a day. Users see the check in setup and can turn it off in the menu
 (**License Check**). Turning it off also turns off enforcement.
 
 ## What users are told
@@ -20,7 +20,7 @@ npx wrangler login
 npx wrangler kv namespace create LICENSES
 ```
 
-Paste the printed `id` into `wrangler.toml` (replace `REPLACE_WITH_KV_NAMESPACE_ID`), then:
+Paste the printed `id` into `wrangler.toml` (replace the `id` that is there), then:
 
 ```bash
 npx wrangler secret put ADMIN_TOKEN     # type a long random password; this is your dashboard login
@@ -30,7 +30,7 @@ npx wrangler deploy
 Wrangler prints a URL like `https://screenask-license.<your-subdomain>.workers.dev`.
 
 Put that URL into `Sources/License.swift` (`License.server`), rebuild with `./build.sh`, and only then
-publish the DMG. The placeholder URL in the source makes every new copy fail to activate.
+publish the DMG. Copies built with another URL check in with that server, not yours.
 
 ## Dashboard
 
@@ -59,5 +59,5 @@ touch their OpenAI account.
   does not reset it, since the ID is stored in the app's preferences, but deleting those does).
 - The dashboard lists all names. Protect the `ADMIN_TOKEN`; anyone with it can turn off every copy.
 - Names are personal data. Tell customers how long you keep them and delete a record on request
-  (dashboard does not have a delete button yet; remove the `lic:<id>` key with
-  `npx wrangler kv key delete --binding LICENSES lic:<id>`).
+  (the dashboard has no delete button yet). Remove both keys:
+  `npx wrangler kv key delete --remote --binding LICENSES lic:<id>` and the same for `adm:<id>`.

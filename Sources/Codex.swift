@@ -12,7 +12,12 @@ enum Codex {
     static let fastArgs = ["-c", #"model_reasoning_effort="low""#, "-c", #"service_tier="fast""#]
         + ["plugins", "apps", "multi_agent", "shell_tool", "unified_exec", "skill_search", "browser_use",
            "computer_use", "image_generation", "hooks", "goals", "shell_snapshot", "tool_suggest", "view_image",
-           "in_app_browser", "skill_mcp_dependency_install"].flatMap { ["--disable", $0] }
+           "in_app_browser", "skill_mcp_dependency_install"]
+        .flatMap { ["-c", "features.\($0)=false"] }  // not --disable: it fails on a Codex version that lacks any one of them
+
+    /// Finds codex (and node): apps get a bare PATH. A login shell covers Homebrew, but skips ~/.zshrc, where nvm and
+    /// npm folders are usually set up, so those are added at the end (newest node first).
+    static let launcher = #"path+=(/opt/homebrew/bin /usr/local/bin ~/.local/bin ~/.npm-global/bin ~/.volta/bin ~/.bun/bin ~/.nvm/versions/node/*/bin(NnOn)); exec codex "$@""#
 
     /// Parses one JSONL line from `codex exec --json`. Error events are returned, not thrown:
     /// Codex also reports retries this way, so only a run that ends without an answer fails.
@@ -60,17 +65,20 @@ enum Codex {
                         try image.write(to: shot)
                         args += ["-s", "read-only", "-C", dir.path, "-i", shot.path, "-"]  // "-": prompt on stdin
                     }
-                    // A login shell finds codex (and node) wherever Homebrew, npm or nvm put them; apps get a bare PATH.
                     p.executableURL = URL(fileURLWithPath: "/bin/zsh")
-                    p.arguments = ["-lc", #"exec codex "$@""#, "codex"] + args
+                    p.arguments = ["-lc", launcher, "codex"] + args
                     let input = Pipe(), output = Pipe()
                     p.standardInput = input
                     p.standardOutput = output
                     p.standardError = try FileHandle(forWritingTo: log)
+                    try Task.checkCancellation()
                     try p.run()
                     let prompt = threadID == nil ? instructions + "\n\n" + question : question
-                    try input.fileHandleForWriting.write(contentsOf: Data(prompt.utf8))
-                    try input.fileHandleForWriting.close()
+                    // If Codex has already quit, writing would kill ScreenAsk (SIGPIPE). The checks below say what went wrong.
+                    let stdin = input.fileHandleForWriting
+                    _ = fcntl(stdin.fileDescriptor, F_SETNOSIGPIPE, 1)
+                    try? stdin.write(contentsOf: Data(prompt.utf8))
+                    try? stdin.close()
 
                     var answered = false, lastError: String?
                     for try await line in output.fileHandleForReading.bytes.lines {
@@ -120,15 +128,15 @@ enum Codex {
             case .text(let t): onText(t)
             }
         }
+        try Task.checkCancellation()  // a cancelled stream just ends, which would look like a finished answer
         return id
     }
 
-    /// Runs `codex <args>` through a login shell (so Homebrew/npm/nvm installs are found). Returns the exit status; 127 = not found.
-    static func runCLI(_ args: [String]) async -> Int32 {
+    /// Runs `codex <args>`. Returns the exit status; 127 = not found.
+    static func runCLI(_ args: [String], as p: Process = Process()) async -> Int32 {
         await Task.detached { () -> Int32 in
-            let p = Process()
             p.executableURL = URL(fileURLWithPath: "/bin/zsh")
-            p.arguments = ["-lc", #"exec codex "$@""#, "codex"] + args
+            p.arguments = ["-lc", launcher, "codex"] + args
             p.standardInput = FileHandle.nullDevice
             p.standardOutput = FileHandle.nullDevice
             p.standardError = FileHandle.nullDevice
@@ -142,11 +150,25 @@ enum Codex {
         await runCLI(["login", "status"]) == 0
     }
 
+    static let cancelled = "Sign-in cancelled."
+    @MainActor private(set) static var signingIn = false
+    @MainActor private static var login: Process?
+
+    /// `codex login` waits for the browser forever, so someone who closed that page needs a way out.
+    @MainActor
+    static func cancelSignIn() {
+        if let login, login.isRunning { login.terminate() }
+    }
+
     /// Runs `codex login`, which opens the browser for ChatGPT OAuth, and waits for it. Returns an error to show, or nil.
+    @MainActor
     static func signIn() async -> String? {
-        if await runCLI(["login"]) == 127 {
-            return "Codex CLI not found. Install it (npm i -g @openai/codex), then try again."
-        }
+        let p = Process()
+        login = p
+        defer { login = nil }
+        let status = await runCLI(["login"], as: p)
+        if status == 127 { return "Codex CLI not found. Install it (npm i -g @openai/codex), then try again." }
+        if status == SIGTERM || status == 128 + SIGTERM { return cancelled }
         guard await isSignedIn() else { return "Sign-in didn't finish. Try Use Codex Sign-In again." }
         return nil
     }
@@ -154,6 +176,9 @@ enum Codex {
     /// Turns codex-p on, signing in first if needed. Returns an error to show, or nil.
     @MainActor
     static func enable() async -> String? {
+        guard !signingIn else { return cancelled }
+        signingIn = true
+        defer { signingIn = false }
         if !(await isSignedIn()), let problem = await signIn() { return problem }
         Settings.useCodex = true
         return nil

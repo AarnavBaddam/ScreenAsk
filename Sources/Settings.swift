@@ -95,6 +95,7 @@ struct SettingsView: View {
                         ? Settings.defaultPrompt : prompt
                     Settings.notifyInstruction = notify
                     Settings.toastPosition = position
+                    if position == .system { Notify.request() }
                     Settings.toastSeconds = seconds
                     close()
                 }

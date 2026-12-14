@@ -111,6 +111,7 @@ enum Notify {
                     alert.informativeText = "Turn on notifications for \(Branding.name) in System Settings › Notifications, then try again."
                     alert.addButton(withTitle: "Open Notification Settings")
                     alert.addButton(withTitle: "Cancel")
+                    NSApp.activate()
                     if alert.runModal() == .alertFirstButtonReturn {
                         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
                     }
@@ -149,14 +150,17 @@ enum Screen {
     /// `reset`: first clear ScreenAsk's own entry. macOS ties the permission to the app's signature, so an entry left by a
     /// differently signed version shows as on in Settings but never applies to this one, however often the user relaunches.
     static func requestAccess(reset: Bool) {
-        if reset, let id = Bundle.main.bundleIdentifier {
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-            p.arguments = ["reset", "ScreenCapture", id]
-            do { try p.run(); p.waitUntilExit() } catch { NSLog("ScreenAsk permission reset: \(error)") }
-        }
+        if reset { resetPermission("ScreenCapture") }
         _ = CGRequestScreenCaptureAccess()  // adds ScreenAsk to the Settings list
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
+    }
+
+    static func resetPermission(_ service: String) {
+        guard let id = Bundle.main.bundleIdentifier else { return }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        p.arguments = ["reset", service, id]
+        do { try p.run(); p.waitUntilExit() } catch { NSLog("ScreenAsk permission reset: \(error)") }
     }
 
     /// Captures the main display without ScreenAsk's own windows, so the answer panel never shows up in what it sends.
@@ -275,7 +279,15 @@ final class RightCommandTap {
         }
         monitors = [NSEvent.addGlobalMonitorForEvents(matching: mask, handler: handle),
                     NSEvent.addLocalMonitorForEvents(matching: mask) { handle($0); return $0 }]
-        // String form of kAXTrustedCheckOptionPrompt: shows the system's "allow Accessibility" dialog if needed.
+    }
+
+    /// Shows the system's "allow Accessibility" dialog, the first time Watch starts. The tap is optional: don't nag at every launch.
+    static func askForAccessOnce() {
+        let d = UserDefaults.standard
+        guard !AXIsProcessTrusted(), !d.bool(forKey: "askedAccessibility") else { return }
+        d.set(true, forKey: "askedAccessibility")
+        Screen.resetPermission("Accessibility")  // see requestAccess(reset:)
+        // String form of kAXTrustedCheckOptionPrompt.
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }
 }
@@ -324,7 +336,7 @@ enum OpenAI {
         switch obj["type"] as? String {
         case "response.created":
             return (response?["id"] as? String).map(Event.id)
-        case "response.output_text.delta":
+        case "response.output_text.delta", "response.refusal.delta":
             return (obj["delta"] as? String).map(Event.text)
         case "error":
             throw AppError(obj["message"] as? String
@@ -386,6 +398,8 @@ enum OpenAI {
     static func send(_ question: String, image: Data, previousID: String?, followUps: Bool = true,
                      onText: (String) -> Void) async throws -> String?
     {
+        // A conversation started the other way (API key or Codex) can't be continued: start over with the screenshot.
+        let previousID = previousID.flatMap { $0.hasPrefix("resp_") == Settings.useCodex ? nil : $0 }
         if Settings.useCodex {
             return try await Codex.send(question, image: image, previousID: previousID, keep: followUps, onText: onText)
         }
@@ -405,6 +419,7 @@ enum OpenAI {
                     case .text(let t): onText(t)
                     }
                 }
+                try Task.checkCancellation()  // a cancelled stream just ends, which would look like a finished answer
                 Keychain.activeIndex = index
                 return id
             } catch let error as KeyFailure {
@@ -418,6 +433,7 @@ enum OpenAI {
 
     static func selfTest() {
         precondition(try! parse(#"data: {"type":"response.output_text.delta","delta":"Hi"}"#) == .text("Hi"))
+        precondition(try! parse(#"data: {"type":"response.refusal.delta","delta":"No"}"#) == .text("No"))
         precondition(try! parse(#"data: {"type":"response.created","response":{"id":"resp_1"}}"#) == .id("resp_1"))
         precondition(try! parse("event: response.output_text.delta") == nil)
         precondition(try! parse(#"data: {"type":"response.completed","response":{}}"#) == nil)
