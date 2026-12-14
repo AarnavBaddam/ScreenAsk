@@ -1,0 +1,9 @@
+name = "screenask-license"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+# Create with: npx wrangler kv namespace create LICENSES
+# then paste the printed id below.
+[[kv_namespaces]]
+binding = "LICENSES"
+id = "675b58b8c70b4f4ab11446e55576445f"

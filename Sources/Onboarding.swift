@@ -47,6 +47,7 @@ struct OnboardingView: View {
     @State private var allowed = Screen.allowed
     @State private var asked = false
     @State private var launchAtLogin = true
+    @State private var name = License.name ?? ""
     private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
@@ -100,7 +101,15 @@ struct OnboardingView: View {
                 }
                 if let problem { Text(problem).font(.callout).foregroundStyle(.red) }
             } else {
-                primary("Get Started") { step = !Keychain.hasKey ? 1 : (allowed ? 3 : 2) }
+                TextField("Your name", text: $name)
+                    .textFieldStyle(.roundedBorder).frame(width: 260).controlSize(.large)
+                    .onSubmit(getStarted)
+                Text("ScreenAsk is licensed. It sends your name, a random ID for this Mac, and the app version to the developer's server once a day to check that your license is active. If the license ends, or ScreenAsk can't reach the server for 7 days, it stops answering. You can turn the check off in the menu bar under License Check.")
+                    .font(.caption).multilineTextAlignment(.center).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 36)
+                if let problem { Text(problem).font(.callout).foregroundStyle(.red).padding(.horizontal, 36) }
+                primary("Get Started", getStarted)
+                    .disabled(checking || name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
         .padding(.bottom, 36)
@@ -149,8 +158,20 @@ struct OnboardingView: View {
             HStack {
                 back
                 Spacer()
-                Button("Use Codex Sign-In Instead") { Settings.useCodex = true; problem = nil; step = allowed ? 3 : 2 }
-                    .help("Answers go through the Codex CLI's ChatGPT sign-in (codex-p). No API key or billing needed.")
+                Button("Use Codex Sign-In Instead") {
+                    checking = true
+                    problem = nil
+                    Task {
+                        if let error = await Codex.enable() {
+                            problem = error
+                        } else {
+                            step = allowed ? 3 : 2
+                        }
+                        checking = false
+                    }
+                }
+                .disabled(checking)
+                .help("Opens ChatGPT sign-in in your browser (codex-p). No API key or billing needed.")
                 primary("Continue") { Settings.useCodex = false; problem = nil; step = allowed ? 3 : 2 }
                     .disabled(keys.isEmpty || checking)
             }
@@ -235,6 +256,22 @@ struct OnboardingView: View {
     private func removeKey(_ k: String) {
         keys.removeAll { $0 == k }
         Keychain.setKeys(keys)
+    }
+
+    /// Welcome: registers the name with the license server, then continues.
+    private func getStarted() {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !checking else { return }
+        checking = true
+        problem = nil
+        Task {
+            if let error = await License.activate(name: trimmed) {
+                problem = error
+            } else {
+                step = !Keychain.hasKey ? 1 : (allowed ? 3 : 2)
+            }
+            checking = false
+        }
     }
 
     private func addKey() {

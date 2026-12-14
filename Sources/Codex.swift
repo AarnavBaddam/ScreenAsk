@@ -123,6 +123,42 @@ enum Codex {
         return id
     }
 
+    /// Runs `codex <args>` through a login shell (so Homebrew/npm/nvm installs are found). Returns the exit status; 127 = not found.
+    static func runCLI(_ args: [String]) async -> Int32 {
+        await Task.detached { () -> Int32 in
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/zsh")
+            p.arguments = ["-lc", #"exec codex "$@""#, "codex"] + args
+            p.standardInput = FileHandle.nullDevice
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            do { try p.run() } catch { return 127 }
+            p.waitUntilExit()
+            return p.terminationStatus
+        }.value
+    }
+
+    static func isSignedIn() async -> Bool {
+        await runCLI(["login", "status"]) == 0
+    }
+
+    /// Runs `codex login`, which opens the browser for ChatGPT OAuth, and waits for it. Returns an error to show, or nil.
+    static func signIn() async -> String? {
+        if await runCLI(["login"]) == 127 {
+            return "Codex CLI not found. Install it (npm i -g @openai/codex), then try again."
+        }
+        guard await isSignedIn() else { return "Sign-in didn't finish. Try Use Codex Sign-In again." }
+        return nil
+    }
+
+    /// Turns codex-p on, signing in first if needed. Returns an error to show, or nil.
+    @MainActor
+    static func enable() async -> String? {
+        if !(await isSignedIn()), let problem = await signIn() { return problem }
+        Settings.useCodex = true
+        return nil
+    }
+
     static func selfTest() {
         precondition(parse(#"{"type":"thread.started","thread_id":"t1"}"#).event == .id("t1"))
         precondition(parse(#"{"type":"item.completed","item":{"id":"i","type":"agent_message","text":"Hi"}}"#).event == .text("Hi"))

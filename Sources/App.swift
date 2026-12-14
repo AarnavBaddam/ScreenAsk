@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.addItem(item("Settings…", #selector(showSettings), key: ",", target: nil))
         menu.addItem(item("API Keys…", #selector(showKeys)))
         menu.addItem(item("Use Codex Sign-In (codex-p)", #selector(toggleCodex)))
+        menu.addItem(item("License Check", #selector(toggleLicenseCheck)))
         menu.addItem(item("Setup…", #selector(showSetup)))
         menu.addItem(.separator())
         menu.addItem(item("Quit ScreenAsk", #selector(NSApplication.terminate(_:)), key: "q", target: NSApp))
@@ -50,7 +51,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         {
             showOnboarding()
         }
+
+        // License: check at launch and once a day. A lapsed license stops Watch.
+        let checkLicense = { [weak self] in
+            _ = Task { @MainActor in
+                await License.check()
+                if !License.allowed, let self, self.watchModel != nil { self.toggleWatch() }
+            }
+        }
+        checkLicense()
+        licenseTimer = Timer.scheduledTimer(withTimeInterval: License.checkEvery, repeats: true) { _ in checkLicense() }
     }
+    private var licenseTimer: Timer?
 
     /// Opening the app again from Finder or Spotlight shows Setup instead of doing nothing.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -62,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     @objc func ask() {
         if let panel, panel.isVisible { panel.close(); return }  // hotkey toggles
+        guard License.allowed else { showLicenseBlocked(); return }
         guard Keychain.hasKey, Screen.allowed else { showOnboarding(); return }
         Task {
             let shot: Shot
@@ -90,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             Notify.clear()
             return
         }
+        guard License.allowed else { showLicenseBlocked(); return }
         guard Keychain.hasKey, Screen.allowed else { showOnboarding(); return }
         let model = WatchModel()  // headless: no window, just notifications
         model.start()
@@ -111,14 +125,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func showSetup() { showOnboarding() }
     @objc func showKeys() { showOnboarding(step: 1) }
 
+    /// Shown when the license blocks answers. Offers Setup, where the license can be renewed.
+    func showLicenseBlocked() {
+        let alert = NSAlert()
+        alert.messageText = "ScreenAsk license"
+        alert.informativeText = License.blockedMessage
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Setup…")
+        if alert.runModal() == .alertSecondButtonReturn { showOnboarding(step: 0) }
+    }
+
+    /// Menu: turns the license check on or off. Off also turns off the enforcement.
+    @objc func toggleLicenseCheck() {
+        if License.enabled {
+            let alert = NSAlert()
+            alert.messageText = "Turn off the license check?"
+            alert.informativeText = "ScreenAsk will run without checking your license, and the developer's license controls will no longer apply to this copy."
+            alert.addButton(withTitle: "Turn Off")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            License.enabled = false
+        } else {
+            License.enabled = true
+            Task { @MainActor in await License.check() }
+        }
+    }
+
     @objc func toggleCodex() {
-        Settings.useCodex.toggle()
-        if !Keychain.hasKey { showOnboarding(step: 1) }  // switched off with no key saved
+        if Settings.useCodex {
+            Settings.useCodex = false
+            if !Keychain.hasKey { showOnboarding(step: 1) }  // switched off with no key saved
+            return
+        }
+        Task { @MainActor in  // turning on: sign in with ChatGPT (OAuth) first if needed
+            if let problem = await Codex.enable() {
+                let alert = NSAlert()
+                alert.messageText = "Couldn't turn on Codex sign-in"
+                alert.informativeText = problem
+                alert.runModal()
+            }
+        }
     }
 
     /// Keeps the codex-p checkmark current, however it was last changed (menu or Setup).
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem.action == #selector(toggleCodex) { menuItem.state = Settings.useCodex ? .on : .off }
+        if menuItem.action == #selector(toggleLicenseCheck) { menuItem.state = License.enabled ? .on : .off }
         return true
     }
 
