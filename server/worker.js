@@ -1,12 +1,14 @@
-// ScreenAsk license server. Cloudflare Worker, KV namespace LICENSES, secret ADMIN_TOKEN.
+// ScreenAsk license server. Cloudflare Worker; KV namespace LICENSES; rate limit CHECK_LIMIT; secret ADMIN_TOKEN.
 // POST /check                 app calls once a day; creates the record on first call with a trial
 // GET  /admin                 dashboard page (asks for the admin token in the browser)
-// GET  /api/licenses          list (Bearer ADMIN_TOKEN)
+// GET  /api/licenses[?cursor] one page of licenses, 100 per page (Bearer ADMIN_TOKEN)
 // POST /api/licenses/:id      set {disabled: bool} and/or {expires: "YYYY-MM-DD"} (Bearer ADMIN_TOKEN)
 
 const TRIAL_DAYS = 7;
+const UNAPPROVED_TTL_S = 30 * 86400; // trials that are never approved are deleted after 30 days idle
 const DAY_MS = 86400000;
-const ID_RE = /^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$/;
+const PAGE = 100;
+const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const EXPIRED = "Your ScreenAsk license has ended. Contact the developer to renew it.";
 const OFF = "Your ScreenAsk license has been turned off. Contact the developer.";
 
@@ -16,33 +18,49 @@ const json = (obj, status = 200) =>
     headers: { "content-type": "application/json", "cache-control": "no-store" },
   });
 
-function isActive(rec) {
-  return rec.disabled === false && Date.now() < Date.parse(rec.expires);
+// Display fields live in KV metadata so the admin list needs no per-record reads.
+function metaOf(rec) {
+  return {
+    name: rec.name,
+    expires: rec.expires,
+    disabled: rec.disabled,
+    lastSeen: rec.lastSeen ?? null,
+    approved: rec.approved === true,
+  };
+}
+
+async function saveLicense(env, id, rec) {
+  const opts = { metadata: metaOf(rec) };
+  if (!rec.approved) opts.expirationTtl = UNAPPROVED_TTL_S;
+  await env.LICENSES.put("lic:" + id, JSON.stringify(rec), opts);
 }
 
 async function check(req, env) {
+  const ip = req.headers.get("cf-connecting-ip") ?? "unknown";
+  const { success } = await env.CHECK_LIMIT.limit({ key: ip });
+  if (!success) return json({ error: "too many requests" }, 429);
+
   const body = await req.json().catch(() => null);
-  const machine = body?.machine;
+  const machine = String(body?.machine ?? "").toLowerCase();
   const name = String(body?.name ?? "").trim().slice(0, 120);
-  if (typeof machine !== "string" || !ID_RE.test(machine) || !name) {
-    return json({ error: "bad request" }, 400);
-  }
-  const key = "lic:" + machine;
-  let rec = await env.LICENSES.get(key, "json");
+  if (!ID_RE.test(machine) || !name) return json({ error: "bad request" }, 400);
+
+  let rec = await env.LICENSES.get("lic:" + machine, "json");
   if (!rec) {
     rec = {
       name,
       created: new Date().toISOString(),
       expires: new Date(Date.now() + TRIAL_DAYS * DAY_MS).toISOString(),
       disabled: false,
+      approved: false,
     };
   }
   rec.name = name;
   rec.lastSeen = new Date().toISOString();
   rec.version = String(body.version ?? "").slice(0, 20);
-  await env.LICENSES.put(key, JSON.stringify(rec));
+  await saveLicense(env, machine, rec);
 
-  const active = isActive(rec);
+  const active = rec.disabled === false && Date.now() < Date.parse(rec.expires);
   let message = null;
   if (!active) message = rec.disabled ? OFF : EXPIRED;
   return json({ active, expires: rec.expires, message });
@@ -62,24 +80,15 @@ function isAdmin(req, env) {
   return safeEqual(req.headers.get("authorization") ?? "", "Bearer " + env.ADMIN_TOKEN);
 }
 
-async function listLicenses(env) {
-  const out = [];
-  let cursor;
-  do {
-    const page = await env.LICENSES.list({ prefix: "lic:", cursor });
-    for (const k of page.keys) {
-      const rec = await env.LICENSES.get(k.name, "json");
-      if (rec) out.push({ id: k.name.slice(4), ...rec });
-    }
-    cursor = page.list_complete ? undefined : page.cursor;
-  } while (cursor);
-  out.sort((a, b) => (a.name || "").localeCompare(b.name || ""));
-  return json(out);
+async function listLicenses(url, env) {
+  const cursor = url.searchParams.get("cursor") || undefined;
+  const page = await env.LICENSES.list({ prefix: "lic:", cursor, limit: PAGE });
+  const items = page.keys.map((k) => ({ id: k.name.slice(4), ...(k.metadata ?? {}) }));
+  return json({ items, cursor: page.list_complete ? null : page.cursor });
 }
 
 async function updateLicense(id, req, env) {
-  const key = "lic:" + id;
-  const rec = await env.LICENSES.get(key, "json");
+  const rec = await env.LICENSES.get("lic:" + id, "json");
   if (!rec) return json({ error: "not found" }, 404);
   const body = await req.json().catch(() => ({}));
   if (typeof body.disabled === "boolean") rec.disabled = body.disabled;
@@ -88,9 +97,10 @@ async function updateLicense(id, req, env) {
     const t = Date.parse(day);
     if (Number.isNaN(t)) return json({ error: "bad date" }, 400);
     rec.expires = new Date(t).toISOString();
+    rec.approved = true; // an admin set a date: keep the record (no idle expiry)
   }
-  await env.LICENSES.put(key, JSON.stringify(rec));
-  return json({ id, ...rec });
+  await saveLicense(env, id, rec);
+  return json({ id, ...metaOf(rec) });
 }
 
 export default {
@@ -104,14 +114,15 @@ export default {
     }
     if (url.pathname === "/api/licenses") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
-      if (req.method === "GET") return listLicenses(env);
+      if (req.method === "GET") return listLicenses(url, env);
       return json({ error: "method not allowed" }, 405);
     }
     const m = url.pathname.match(/^\/api\/licenses\/([^/]+)$/);
     if (m && req.method === "POST") {
       if (!isAdmin(req, env)) return json({ error: "unauthorized" }, 401);
-      if (!ID_RE.test(m[1])) return json({ error: "bad id" }, 400);
-      return updateLicense(m[1], req, env);
+      const id = m[1].toLowerCase();
+      if (!ID_RE.test(id)) return json({ error: "bad id" }, 400);
+      return updateLicense(id, req, env);
     }
     return json({ error: "not found" }, 404);
   },
@@ -132,14 +143,17 @@ button{margin-right:4px}
 <span id="msg"></span></p>
 <table><thead><tr><th>Name</th><th>Machine</th><th>Expires (UTC)</th><th>Status</th><th>Last check</th><th></th></tr></thead>
 <tbody id="rows"></tbody></table>
+<p><button id="more" style="display:none">Load more</button></p>
 <script>
 var $ = function (s) { return document.querySelector(s); };
+var nextCursor = null;
 function token() { return sessionStorage.getItem("tok") || ""; }
 function api(path, opts) {
   opts = opts || {};
   opts.headers = { authorization: "Bearer " + token(), "content-type": "application/json" };
   return fetch(path, opts).then(function (r) {
     if (r.status === 401) throw new Error("Wrong admin token");
+    if (r.status === 429) throw new Error("Too many requests, try again shortly");
     if (!r.ok) throw new Error("Error " + r.status);
     return r.json();
   });
@@ -150,46 +164,51 @@ function status(rec) {
   return Date.now() < Date.parse(rec.expires) ? "active" : "expired";
 }
 function update(id, body) {
-  return api("/api/licenses/" + id, { method: "POST", body: JSON.stringify(body) }).then(load);
+  return api("/api/licenses/" + id, { method: "POST", body: JSON.stringify(body) }).then(function () { return load(true); });
 }
-function render(list) {
-  var rows = $("#rows");
-  rows.replaceChildren();
-  list.forEach(function (rec) {
-    var tr = document.createElement("tr");
-    var s = status(rec);
-    var st = cell(s);
-    st.className = s === "active" ? "on" : "off";
-    var dateTd = document.createElement("td");
-    var date = document.createElement("input");
-    date.type = "date";
-    date.value = rec.expires.slice(0, 10);
-    dateTd.appendChild(date);
-    var act = document.createElement("td");
-    var save = document.createElement("button");
-    save.textContent = "Save date";
-    save.onclick = function () { update(rec.id, { expires: date.value }).catch(showErr); };
-    var tog = document.createElement("button");
-    tog.textContent = rec.disabled ? "Turn on" : "Turn off";
-    tog.onclick = function () { update(rec.id, { disabled: !rec.disabled }).catch(showErr); };
-    act.appendChild(save);
-    act.appendChild(tog);
-    tr.appendChild(cell(rec.name));
-    tr.appendChild(cell(rec.id.slice(0, 8)));
-    tr.appendChild(dateTd);
-    tr.appendChild(st);
-    tr.appendChild(cell(rec.lastSeen ? rec.lastSeen.slice(0, 10) : ""));
-    tr.appendChild(act);
-    rows.appendChild(tr);
-  });
-  $("#msg").textContent = list.length + " licenses";
+function row(rec) {
+  var tr = document.createElement("tr");
+  var s = status(rec);
+  var st = cell(s);
+  st.className = s === "active" ? "on" : "off";
+  var dateTd = document.createElement("td");
+  var date = document.createElement("input");
+  date.type = "date";
+  date.value = rec.expires.slice(0, 10);
+  dateTd.appendChild(date);
+  var act = document.createElement("td");
+  var save = document.createElement("button");
+  save.textContent = "Save date";
+  save.onclick = function () { update(rec.id, { expires: date.value }).catch(showErr); };
+  var tog = document.createElement("button");
+  tog.textContent = rec.disabled ? "Turn on" : "Turn off";
+  tog.onclick = function () { update(rec.id, { disabled: !rec.disabled }).catch(showErr); };
+  act.appendChild(save);
+  act.appendChild(tog);
+  tr.appendChild(cell(rec.name));
+  tr.appendChild(cell(rec.id.slice(0, 8)));
+  tr.appendChild(dateTd);
+  tr.appendChild(st);
+  tr.appendChild(cell(rec.lastSeen ? rec.lastSeen.slice(0, 10) : ""));
+  tr.appendChild(act);
+  return tr;
+}
+// fresh=true replaces the table; otherwise appends the next page.
+function load(fresh, cursor) {
+  if (fresh) sessionStorage.setItem("tok", $("#tok").value || token());
+  var q = cursor ? "?cursor=" + encodeURIComponent(cursor) : "";
+  return api("/api/licenses" + q).then(function (page) {
+    var rows = $("#rows");
+    if (fresh) rows.replaceChildren();
+    page.items.forEach(function (rec) { rows.appendChild(row(rec)); });
+    nextCursor = page.cursor;
+    $("#more").style.display = nextCursor ? "" : "none";
+    $("#msg").textContent = rows.children.length + " shown" + (nextCursor ? ", more available" : "");
+  }).catch(showErr);
 }
 function showErr(e) { $("#msg").textContent = e.message; }
-function load() {
-  sessionStorage.setItem("tok", $("#tok").value || token());
-  return api("/api/licenses").then(render).catch(showErr);
-}
-$("#load").onclick = load;
-if (token()) load();
+$("#load").onclick = function () { load(true); };
+$("#more").onclick = function () { load(false, nextCursor); };
+if (token()) load(true);
 </script>
 </body></html>`;
