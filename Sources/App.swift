@@ -6,6 +6,7 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation {
     static func main() {
         if CommandLine.arguments.contains("--selftest") { OpenAI.selfTest(); return }
+        Keychain.neverPrompt()
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate

@@ -19,14 +19,21 @@ enum Keychain {
         kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: "local.screenask.openai-key",
     ]
+    /// Items written by this version. Older ones have no account, and macOS may not let this build read or replace them.
+    private static let own = base.merging([kSecAttrAccount as String: "keys"]) { $1 }
 
-    static func keys() -> [String] {
-        var query = base
+    /// Never show macOS's "wants to use your confidential information" dialog: an unreadable key counts as no key.
+    static func neverPrompt() { SecKeychainSetUserInteractionAllowed(false) }
+
+    static func keys() -> [String] { read(own) ?? read(base) ?? [] }
+
+    private static func read(_ item: [String: Any]) -> [String]? {
+        var query = item
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: AnyObject?
         guard SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess,
-              let data = out as? Data, let raw = String(data: data, encoding: .utf8) else { return [] }
+              let data = out as? Data, let raw = String(data: data, encoding: .utf8) else { return nil }
         return decode(raw)
     }
 
@@ -37,9 +44,10 @@ enum Keychain {
 
     @discardableResult
     static func setKeys(_ keys: [String]) -> Bool {
-        SecItemDelete(base as CFDictionary)
+        SecItemDelete(own as CFDictionary)
+        SecItemDelete(base as CFDictionary)  // the older item, if macOS allows it
         if keys.isEmpty { return true }
-        var query = base
+        var query = own
         query[kSecValueData as String] = try! JSONEncoder().encode(keys)
         return SecItemAdd(query as CFDictionary, nil) == errSecSuccess
     }
