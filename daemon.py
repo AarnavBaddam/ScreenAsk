@@ -159,6 +159,35 @@ def serve():
             armed = False
     save_state()
 
+    # Request Screen Recording access — registers with TCC so it appears in System Settings
+    try:
+        import ctypes
+        cg = ctypes.cdll.LoadLibrary('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
+        cg.CGPreflightScreenCaptureAccess.restype = ctypes.c_bool
+        cg.CGRequestScreenCaptureAccess.restype = ctypes.c_bool
+        has_access = cg.CGPreflightScreenCaptureAccess()
+        if not has_access:
+            cg.CGRequestScreenCaptureAccess()
+            print("daemon: Screen Recording not yet granted — requested access", flush=True)
+    except Exception as e:
+        print(f"daemon: TCC preflight error: {e}", flush=True)
+
+    # Test screencapture on startup — detect missing Screen Recording permission early
+    test_path = RUNTIME / "_startup_test.png"
+    try:
+        tr = subprocess.run(["screencapture", "-x", "-C", "-t", "png", str(test_path)],
+                            capture_output=True, timeout=10)
+        if tr.returncode != 0 or not test_path.exists():
+            print("daemon: WARNING — screencapture failed at startup. "
+                  "Grant Screen Recording to Hotkey.app in "
+                  "System Settings > Privacy & Security > Screen Recording, "
+                  "then restart this daemon.", flush=True)
+        else:
+            test_path.unlink(missing_ok=True)
+            print("daemon: screencapture OK", flush=True)
+    except Exception as e:
+        print(f"daemon: WARNING — screencapture test error: {e}", flush=True)
+
     capture_thread = threading.Thread(target=auto_capture_loop, daemon=True)
     capture_thread.start()
 
@@ -200,8 +229,17 @@ def serve():
                 with armed_lock:
                     armed = not armed
                     save_state()
-                resp = json.dumps({"ok": True, "armed": armed})
-                print(f"daemon: armed={armed}", flush=True)
+                    now_armed = armed
+                print(f"daemon: armed={now_armed}", flush=True)
+                if now_armed:
+                    # Immediate capture on arm
+                    try:
+                        png_path, meta = capture_screen()
+                        resp = json.dumps({"ok": True, "armed": True, "file": str(png_path), "meta": meta})
+                    except Exception as e:
+                        resp = json.dumps({"ok": True, "armed": True, "capture_error": str(e)})
+                else:
+                    resp = json.dumps({"ok": True, "armed": False})
 
             elif data == "status":
                 resp = json.dumps({

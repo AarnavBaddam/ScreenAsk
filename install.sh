@@ -30,6 +30,10 @@ cat > "$AGENTS/com.screenask.daemon.plist" << EOF
     <true/>
     <key>KeepAlive</key>
     <true/>
+    <key>AssociatedBundleIdentifiers</key>
+    <array>
+        <string>com.screenask.hotkey</string>
+    </array>
     <key>StandardOutPath</key>
     <string>${DIR}/runtime/daemon.log</string>
     <key>StandardErrorPath</key>
@@ -74,8 +78,8 @@ echo ""
 echo "Installed and running."
 echo ""
 echo "Required permissions (System Settings > Privacy & Security):"
-echo "  Screen Recording  →  python3 (or Terminal)"
-echo "  Accessibility     →  hotkey (at $DIR/hotkey)"
+echo "  Screen Recording  →  Hotkey.app (at $DIR/Hotkey.app)"
+echo "  Accessibility     →  Hotkey.app (at $DIR/Hotkey.app)"
 echo ""
 echo "Press right Command alone to toggle capture on/off."
 echo "Caps Lock will flash once on toggle."
