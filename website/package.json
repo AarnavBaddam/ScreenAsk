@@ -1,0 +1,10 @@
+{
+  "name": "screenask-website",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "preview": "npm run build && npx --yes serve dist",
+    "deploy": "npx --yes vercel@latest build --prod && npx --yes vercel@latest deploy --prebuilt --prod"
+  }
+}

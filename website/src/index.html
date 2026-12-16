@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ScreenAsk — Ask your screen anything</title>
+  <meta name="description" content="Press Option-Shift-Space in any app. ScreenAsk takes a screenshot, asks ChatGPT, and answers right where you're working. For macOS 14 or later.">
+  <meta name="theme-color" content="#000000">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="ScreenAsk — Ask your screen anything">
+  <meta property="og:description" content="Press ⌥⇧Space in any app and ask ChatGPT about what's on your screen.">
+  <link rel="icon" type="image/png" href="/assets/favicon.png">
+  <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="/styles.css?v={{CSS_V}}">
+  <script src="/main.js?v={{JS_V}}" defer></script>
+</head>
+<body>
+
+<header class="nav" id="nav">
+  <div class="nav-inner">
+    <a class="brand" href="#top" aria-label="ScreenAsk home">
+      <img src="/assets/favicon.png" alt="" width="22" height="22">
+      <span>ScreenAsk</span>
+    </a>
+    <nav class="nav-links" id="nav-links" aria-label="Sections">
+      <a href="#overview">Overview</a>
+      <a href="#watch">Watch</a>
+      <a href="#features">Features</a>
+      <a href="#install">Install</a>
+      <a href="#whats-new">What's New</a>
+    </nav>
+    <a class="btn btn-sm" href="{{DOWNLOAD_URL}}" download>Download</a>
+    <button class="nav-toggle" id="nav-toggle" aria-label="Menu" aria-expanded="false" aria-controls="nav-links"><span></span><span></span></button>
+  </div>
+</header>
+
+<main id="top">
+
+  <!-- HERO -->
+  <section class="hero" id="overview">
+    <div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+    <div class="hero-copy">
+      <img class="hero-icon" src="/assets/icon-512.png" alt="" width="96" height="96" data-reveal>
+      <h1 data-reveal>Ask your screen.<br><span class="grad">Anything.</span></h1>
+      <p class="lede" data-reveal>Press <kbd class="k">⌥</kbd><kbd class="k">⇧</kbd><kbd class="k">Space</kbd> in any app. ScreenAsk takes a screenshot, asks ChatGPT, and answers right where you’re working.</p>
+      <div class="cta-row" data-reveal>
+        <a class="btn" href="{{DOWNLOAD_URL}}" download>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M5 20h14" /></svg>
+          Download for Mac
+        </a>
+        <a class="link-arrow" href="#how">See how it works</a>
+      </div>
+      <p class="meta" data-reveal>Version {{VERSION}} · macOS 14 Sonoma or later · Apple silicon &amp; Intel</p>
+    </div>
+
+    <div class="hero-stage" id="hero-stage" data-progress="enter">
+      <div class="mac" id="demo" aria-label="Animated demo: pressing Option Shift Space and asking why some code is crashing">
+        <div class="screen">
+          <div class="wallpaper"></div>
+          <div class="menubar">
+            <b>Code</b><span>File</span><span>Edit</span><span>Selection</span><span>View</span><span class="hide-sm">Run</span>
+            <div class="mb-right">
+              <svg class="mb-eye" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3.2"/></svg>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.2a9.5 9.5 0 0 1 13 0M8.6 15.4a5 5 0 0 1 6.8 0"/><circle cx="12" cy="18.6" r="1" class="fill"/></svg>
+              <svg viewBox="0 0 28 24" aria-hidden="true"><rect x="2" y="7" width="20" height="10" rx="3"/><rect x="4" y="9" width="14" height="6" rx="1.5" class="fill"/><path d="M24.5 10.5v3"/></svg>
+              <span>Wed 9:41 AM</span>
+            </div>
+          </div>
+
+          <div class="win editor">
+            <div class="win-bar"><i></i><i></i><i></i><span>sync.py — orders</span></div>
+            <div class="editor-body">
+              <ol class="code">
+                <li><span class="kw">import</span> requests</li>
+                <li></li>
+                <li><span class="kw">def</span> <span class="fn">fetch</span>(url):</li>
+                <li>    r = requests.<span class="fn">get</span>(url, timeout=<span class="nu">5</span>)</li>
+                <li>    <span class="kw">if</span> r.ok:</li>
+                <li>        <span class="kw">return</span> r.<span class="fn">json</span>()[<span class="st">"items"</span>]</li>
+                <li></li>
+                <li><span class="kw">def</span> <span class="fn">sync</span>():</li>
+                <li>    items = <span class="fn">fetch</span>(API + <span class="st">"/orders"</span>)</li>
+                <li class="err-line">    <span class="kw">for</span> order <span class="kw">in</span> items:</li>
+                <li>        <span class="fn">save</span>(order)</li>
+              </ol>
+              <div class="term">
+                <div><span class="dim">$</span> python sync.py</div>
+                <div>Traceback (most recent call last):</div>
+                <div>  File "sync.py", line 10, in sync</div>
+                <div class="red">TypeError: 'NoneType' object is not iterable</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="flash" aria-hidden="true"></div>
+
+          <div class="ask" aria-hidden="true">
+            <div class="ask-row">
+              <div class="ask-thumb"><i></i></div>
+              <div class="ask-input"><span class="ask-typed"></span><span class="caret"></span><span class="ask-ph">Ask about your screen, or press Return</span></div>
+              <div class="spinner"></div>
+              <svg class="ask-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" class="fill"/><path d="M9 9l6 6M15 9l-6 6"/></svg>
+            </div>
+            <div class="ask-answer"></div>
+          </div>
+
+          <div class="keys-hud" aria-hidden="true"><kbd>⌥</kbd><kbd>⇧</kbd><kbd class="wide">Space</kbd></div>
+        </div>
+      </div>
+      <div class="mac-base" aria-hidden="true"></div>
+    </div>
+  </section>
+
+  <!-- STATEMENT -->
+  <section class="statement" id="statement" data-progress="sticky">
+    <div class="sticky center">
+      <p class="words" id="words">No copying. No pasting. No switching windows. ScreenAsk already sees what you see — so you can just ask.</p>
+    </div>
+  </section>
+
+  <!-- KEYS -->
+  <section class="keys-section" id="how">
+    <div class="wrap">
+      <p class="eyebrow" data-reveal>One shortcut</p>
+      <h2 data-reveal>Three keys.<br>Every app.</h2>
+      <div class="keycaps" id="keycaps" aria-hidden="true">
+        <div class="cap"><span class="sym">⌥</span><span class="lbl">option</span></div>
+        <div class="cap"><span class="sym">⇧</span><span class="lbl">shift</span></div>
+        <div class="cap space"><span class="lbl">space</span></div>
+      </div>
+      <div class="split" data-reveal>
+        <p>A Spotlight-style panel appears over whatever you’re doing — without pulling focus from the app you’re in.</p>
+        <p>Type a question, or just press <kbd class="k">Return</kbd> and ScreenAsk tells you what’s notable on screen. Answers stream in as they’re written.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- WATCH -->
+  <section class="watch" id="watch" data-progress="sticky">
+    <div class="sticky watch-sticky">
+      <div class="watch-copy">
+        <p class="eyebrow red">Watch mode</p>
+        <h2>It reads.<br>You keep going.</h2>
+        <ol class="steps" id="watch-steps">
+          <li class="on"><b>Turn on Watch.</b> Click the eye in the menu bar, or tap the right <kbd class="k">⌘</kbd> key. The eye turns red so you always know it’s on.</li>
+          <li><b>Top to bottom.</b> ScreenAsk finds each question on your screen and answers them one at a time, in order.</li>
+          <li><b>Answers as notifications.</b> Each one slides in from the corner. Choose where they appear and how long they stay.</li>
+          <li><b>Tap <kbd class="k">⌘</kbd> to stop.</b> Turn Watch off and ScreenAsk clears its notifications.</li>
+        </ol>
+      </div>
+
+      <div class="watch-stage">
+        <div class="mac small" id="watch-mac">
+          <div class="screen">
+            <div class="wallpaper alt"></div>
+            <div class="menubar">
+              <b>Preview</b><span>File</span><span>Edit</span><span>View</span><span class="hide-sm">Go</span>
+              <div class="mb-right">
+                <svg class="mb-eye" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3.2"/></svg>
+                <span>Wed 9:41 AM</span>
+              </div>
+            </div>
+            <div class="win doc">
+              <div class="win-bar light"><i></i><i></i><i></i><span>Study Guide — Unit 4.pdf</span></div>
+              <div class="doc-body">
+                <h3>Unit 4 · Review</h3>
+                <p class="doc-sub">Practice questions</p>
+                <div class="q"><b>1.</b> Which organelle produces most of a cell’s ATP?</div>
+                <div class="q"><b>2.</b> Solve for x: 3x + 7 = 22</div>
+                <div class="q"><b>3.</b> Who wrote <i>Pride and Prejudice</i>?</div>
+                <div class="q"><b>4.</b> What is the chemical symbol for sodium?</div>
+                <div class="scan" aria-hidden="true"></div>
+              </div>
+            </div>
+            <div class="toasts" aria-hidden="true">
+              <div class="toast"><b>ScreenAsk</b><span>Mitochondria — they make ATP through cellular respiration.</span></div>
+              <div class="toast"><b>ScreenAsk</b><span>x = 5. Subtract 7 from both sides (3x = 15), then divide by 3.</span></div>
+              <div class="toast"><b>ScreenAsk</b><span>Jane Austen, published in 1813.</span></div>
+              <div class="toast"><b>ScreenAsk</b><span>Na — from the Latin <i>natrium</i>.</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- FEATURES -->
+  <section class="features" id="features">
+    <div class="wrap">
+      <p class="eyebrow" data-reveal>Features</p>
+      <h2 data-reveal>Small app.<br><span class="grad">Big brain.</span></h2>
+
+      <div class="bento">
+        <article class="card span-2 menu-card" data-reveal>
+          <div class="card-copy">
+            <h3>Lives in your menu bar.</h3>
+            <p>No Dock icon, no windows to manage. ScreenAsk waits quietly behind the eye at the top of your screen.</p>
+          </div>
+          <div class="fake-menu" aria-hidden="true">
+            <div class="fm-bar"><svg class="mb-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3.2"/></svg></div>
+            <ul>
+              <li class="hl">Ask About Screen<span>⌥⇧Space</span></li>
+              <li>Start Watching<span>right ⌘</span></li>
+              <li class="sep"></li>
+              <li>Settings…</li>
+              <li>API Keys…</li>
+              <li>✓ License Check</li>
+              <li>✓ Open ScreenAsk When I Log In</li>
+              <li class="sep"></li>
+              <li>Quit ScreenAsk</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="card chat-card" data-reveal>
+          <h3>Keep the conversation going.</h3>
+          <p>Ask a follow-up and ScreenAsk remembers the screenshot and everything it already said.</p>
+          <div class="bubbles" aria-hidden="true">
+            <span class="b me">What’s this chart showing?</span>
+            <span class="b ai">Weekly sign-ups — up 38% since the redesign.</span>
+            <span class="b me">Which week was best?</span>
+          </div>
+        </article>
+
+        <article class="card" data-reveal>
+          <div class="card-ico"><svg viewBox="0 0 24 24"><path d="M15 7a4 4 0 1 1-3.5 5.9L4 20.5V17h3v-3h3l1.1-1.1A4 4 0 0 1 15 7z"/><circle cx="16" cy="8" r="1" class="fill"/></svg></div>
+          <h3>Your ChatGPT, your way.</h3>
+          <p>Paste an OpenAI API key, or sign in with your ChatGPT account through Codex. Your account, your model.</p>
+        </article>
+
+        <article class="card universal" data-reveal>
+          <div class="big-num grad">1</div>
+          <h3>Download. Every Mac.</h3>
+          <p>A universal app that runs natively on Apple silicon and Intel Macs with macOS 14 or later.</p>
+        </article>
+
+        <article class="card" data-reveal>
+          <div class="card-ico"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></div>
+          <h3>Make it yours.</h3>
+          <p>Change the prompt, what notifications say, which corner they appear in, and how long they stay.</p>
+        </article>
+
+        <article class="card span-2 privacy" data-reveal>
+          <div class="card-ico"><svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><circle cx="12" cy="15.5" r="1.3" class="fill"/></svg></div>
+          <div>
+            <h3>Private by design.</h3>
+            <p>ScreenAsk only captures your screen when you ask or while Watch is on, and sends it straight from your Mac to OpenAI. A daily license check sends just your name, a random ID for your Mac and the app version — and you can turn it off from the menu.</p>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- INSTALL -->
+  <section class="light install" id="install">
+    <div class="wrap">
+      <p class="eyebrow" data-reveal>Get started</p>
+      <h2 data-reveal>Up and running<br>in a minute.</h2>
+
+      <div class="dmg" data-reveal aria-hidden="true">
+        <div class="dmg-bar"><i></i><i></i><i></i><span>ScreenAsk</span></div>
+        <div class="dmg-body">
+          <div class="dmg-item"><img src="/assets/icon-512.png" alt="" width="88" height="88"><span>ScreenAsk</span></div>
+          <div class="dmg-arrow"><svg viewBox="0 0 120 24"><path d="M2 12h110m-10-9l10 9-10 9"/></svg></div>
+          <div class="dmg-item"><div class="folder"><svg viewBox="0 0 64 52"><path d="M4 10a4 4 0 0 1 4-4h16l6 6h26a4 4 0 0 1 4 4v28a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4z"/><path class="fold-a" d="M24 34l8-12 8 12M27 30h10"/></svg></div><span>Applications</span></div>
+          <img class="dragger" src="/assets/icon-512.png" alt="" width="88" height="88">
+        </div>
+      </div>
+
+      <ol class="install-steps">
+        <li data-reveal><span class="n">1</span><h3>Download</h3><p>Get <a href="{{DOWNLOAD_URL}}" download>ScreenAsk.dmg</a> and open it.</p></li>
+        <li data-reveal><span class="n">2</span><h3>Drag to Applications</h3><p>Drop ScreenAsk onto the Applications folder in the window that appears.</p></li>
+        <li data-reveal><span class="n">3</span><h3>Open &amp; set up</h3><p>Double-click ScreenAsk in Applications. Setup walks you through your name, connecting ChatGPT, and allowing screen access.</p></li>
+      </ol>
+
+      <details class="gatekeeper" data-reveal>
+        <summary>Mac says “Apple could not verify ScreenAsk…”? <span class="plus" aria-hidden="true"></span></summary>
+        <div class="gk-body">
+          <p>Your Mac shows this the first time you open apps from outside the App Store. To allow ScreenAsk once:</p>
+          <ol>
+            <li>Click <b>Done</b> on the message.</li>
+            <li>Open <b>System Settings</b> and click <b>Privacy &amp; Security</b> in the sidebar.</li>
+            <li>Scroll down. Next to <i>“ScreenAsk” was blocked</i>, click <b>Open Anyway</b>.</li>
+            <li>Enter your Mac password if asked, then click <b>Open Anyway</b> again.</li>
+          </ol>
+          <p>On macOS 14 Sonoma you can instead right-click ScreenAsk in Applications, choose <b>Open</b>, then click <b>Open</b>. You only do this once.</p>
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <!-- WHAT'S NEW -->
+  <section class="light whats-new" id="whats-new">
+    <div class="wrap narrow">
+      <p class="eyebrow" data-reveal>Release notes</p>
+      <h2 data-reveal>What’s new in {{VERSION}}</h2>
+      <p class="rel-date" data-reveal>Released {{DATE}}</p>
+      <div class="notes" data-reveal>{{RELEASE_NOTES}}</div>
+      <div class="older" data-reveal>{{CHANGELOG}}</div>
+    </div>
+  </section>
+
+  <!-- FINAL CTA -->
+  <section class="final" id="download">
+    <div class="aurora small" aria-hidden="true"><i></i><i></i></div>
+    <div class="final-inner">
+      <img class="float-icon" src="/assets/icon-1024.png" alt="ScreenAsk app icon" width="180" height="180" data-reveal>
+      <h2 data-reveal>Get ScreenAsk.</h2>
+      <p class="lede" data-reveal>Ask about anything on your screen, in any app.</p>
+      <div class="cta-row" data-reveal>
+        <a class="btn btn-lg" href="{{DOWNLOAD_URL}}" download>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0l-5-5m5 5l5-5M5 20h14" /></svg>
+          Download for Mac
+        </a>
+      </div>
+      <p class="meta" data-reveal>Version {{VERSION}} · {{SIZE}} · macOS 14 or later · Apple silicon &amp; Intel</p>
+      <p class="sha" data-reveal>SHA-256 <code>{{SHA256}}</code></p>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="wrap footer-inner">
+    <p>ScreenAsk uses your own OpenAI account. Usage through an API key is billed by OpenAI.</p>
+    <p>ScreenAsk is not affiliated with Apple or OpenAI. Mac and macOS are trademarks of Apple Inc. ChatGPT is a trademark of OpenAI.</p>
+    <p class="copy">© {{YEAR}} ScreenAsk</p>
+  </div>
+</footer>
+
+</body>
+</html>
