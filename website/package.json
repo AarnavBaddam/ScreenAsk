@@ -5,6 +5,6 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "preview": "npm run build && npx --yes serve dist",
-    "deploy": "npm run build && npx --yes firebase-tools deploy --only hosting"
+    "deploy": "npx --yes vercel@latest build --prod && npx --yes vercel@latest deploy --prebuilt --prod"
   }
 }
