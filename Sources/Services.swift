@@ -208,21 +208,31 @@ final class HotKey {
     }
 }
 
-/// Tap right ⌘ alone to toggle. Carbon hotkeys can't be a lone modifier, so this watches events, which needs Accessibility.
+/// Tap a right-hand modifier (⌘ or ⌥) alone. Carbon hotkeys can't be a lone modifier, so this watches events,
+/// which needs Accessibility.
 @MainActor
-final class RightCommandTap {
-    static let label = "right ⌘"
+final class RightModifierTap {
+    struct Key {
+        let keyCode: Int, flag: NSEvent.ModifierFlags, device: UInt, otherSide: UInt, label: String
+        // device/otherSide: NX_DEVICER*KEYMASK and NX_DEVICEL*KEYMASK, which tell the right key from the left one.
+        static let command = Key(keyCode: kVK_RightCommand, flag: .command, device: 0x10, otherSide: 0x08, label: "right ⌘")
+        static let option = Key(keyCode: kVK_RightOption, flag: .option, device: 0x40, otherSide: 0x20, label: "right ⌥")
+    }
 
-    /// A tap is right ⌘ pressed and released quickly with nothing else in between.
+    /// A tap is the key pressed and released quickly with nothing else in between.
     struct Detector {
+        let key: Key
         private var down: TimeInterval?
+
+        init(_ key: Key) { self.key = key }
 
         mutating func handle(_ type: NSEvent.EventType, keyCode: UInt16, flags: NSEvent.ModifierFlags,
                              at time: TimeInterval) -> Bool
         {
-            guard type == .flagsChanged, keyCode == UInt16(kVK_RightCommand) else { down = nil; return false }
-            if flags.rawValue & 0x10 != 0 {  // NX_DEVICERCMDKEYMASK: right ⌘ itself, not the left one
-                let alone = flags.intersection([.shift, .control, .option, .function]).isEmpty && flags.rawValue & 0x08 == 0
+            guard type == .flagsChanged, keyCode == UInt16(key.keyCode) else { down = nil; return false }
+            if flags.rawValue & key.device != 0 {  // the right key itself, not the left one
+                let others = NSEvent.ModifierFlags([.shift, .control, .option, .command, .function]).subtracting(key.flag)
+                let alone = flags.intersection(others).isEmpty && flags.rawValue & key.otherSide == 0
                 down = alone ? time : nil
                 return false
             }
@@ -231,7 +241,19 @@ final class RightCommandTap {
         }
 
         static func selfTest() {
-            var d = Detector()
+            var o = Detector(.option)
+            let ropt: NSEvent.ModifierFlags = [.option, .init(rawValue: 0x40)]
+            precondition(!o.handle(.flagsChanged, keyCode: 61, flags: ropt, at: 0)
+                && o.handle(.flagsChanged, keyCode: 61, flags: [], at: 0.1), "right ⌥ tap")
+            _ = o.handle(.flagsChanged, keyCode: 61, flags: ropt, at: 1)
+            _ = o.handle(.keyDown, keyCode: 0, flags: ropt, at: 1.1)
+            precondition(!o.handle(.flagsChanged, keyCode: 61, flags: [], at: 1.2), "⌥ typing a character like å")
+            precondition(!o.handle(.flagsChanged, keyCode: 61, flags: ropt.union(.init(rawValue: 0x20)), at: 2)
+                && !o.handle(.flagsChanged, keyCode: 61, flags: [.option, .init(rawValue: 0x20)], at: 2.1), "with left ⌥")
+            precondition(!o.handle(.flagsChanged, keyCode: 61, flags: ropt.union(.command), at: 3)
+                && !o.handle(.flagsChanged, keyCode: 61, flags: .command, at: 3.1), "with ⌘")
+
+            var d = Detector(.command)
             let right: NSEvent.ModifierFlags = [.command, .init(rawValue: 0x10)]
             func cmd(_ flags: NSEvent.ModifierFlags, _ t: TimeInterval) -> Bool {
                 d.handle(.flagsChanged, keyCode: 54, flags: flags, at: t)
@@ -246,10 +268,11 @@ final class RightCommandTap {
         }
     }
 
-    private var detector = Detector()
+    private var detector: Detector
     private var monitors: [Any?] = []
 
-    init(action: @escaping () -> Void) {
+    init(_ key: Key, action: @escaping () -> Void) {
+        detector = Detector(key)
         let mask: NSEvent.EventTypeMask = [.flagsChanged, .keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
         let handle: (NSEvent) -> Void = { [weak self] e in
             let keyCode = e.type == .flagsChanged || e.type == .keyDown ? e.keyCode : 0
@@ -440,7 +463,7 @@ enum OpenAI {
         Codex.selfTest()
         Toast.selfTest()
         WatchModel.selfTest()
-        RightCommandTap.Detector.selfTest()
+        RightModifierTap.Detector.selfTest()
         print("selftest ok")
     }
 }

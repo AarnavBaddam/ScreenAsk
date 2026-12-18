@@ -16,7 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var statusItem: NSStatusItem!
     private var watchItem: NSMenuItem!
     private var hotKey: HotKey!
-    private var watchTap: RightCommandTap!
+    private var watchTap: RightModifierTap!
+    private var optionTap: RightModifierTap!
     private var capsTap: CapsLockTap!
     private let capsAsk = CapsAsk()
     private var onboarding: NSWindow?
@@ -30,15 +31,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         statusItem.button?.image = NSImage(systemSymbolName: "eye", accessibilityDescription: "ScreenAsk")
 
         hotKey = HotKey { [weak self] in self?.ask() }
-        watchTap = RightCommandTap { [weak self] in self?.toggleWatch() }
+        watchTap = RightModifierTap(.command) { [weak self] in self?.toggleWatch() }
+        optionTap = RightModifierTap(.option) { [weak self] in self?.capsAsk.run() }  // same as double-tap ⇪
         capsTap = CapsLockTap { [weak self] in self?.capsAsk.run() }
         Notify.request()
 
         let menu = NSMenu()
         menu.addItem(item("Ask About My Screen  \(HotKey.label)", #selector(ask)))
-        watchItem = item("Start Watching  \(RightCommandTap.label)", #selector(toggleWatch))
+        watchItem = item("Start Watching  \(RightModifierTap.Key.command.label)", #selector(toggleWatch))
         menu.addItem(watchItem)
-        menu.addItem(item("Blink Answer on Caps LED  \(CapsLockTap.label)", #selector(capsAnswer)))
+        menu.addItem(item("Blink Answer on Caps LED  \(CapsLockTap.label) or \(RightModifierTap.Key.option.label)", #selector(capsAnswer)))
         menu.addItem(item("Test Notification", #selector(testNotification)))
         menu.addItem(.separator())
         menu.addItem(item("Settings…", #selector(showSettings), key: ",", target: nil))
@@ -102,7 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func setWatching(_ on: Bool) {
-        watchItem.title = "\(on ? "Stop" : "Start") Watching  \(RightCommandTap.label)"
+        watchItem.title = "\(on ? "Stop" : "Start") Watching  \(RightModifierTap.Key.command.label)"
         statusItem.button?.image = NSImage(systemSymbolName: on ? "eye.fill" : "eye",
                                            accessibilityDescription: on ? "ScreenAsk is watching" : "ScreenAsk")
         statusItem.button?.contentTintColor = on ? .systemRed : nil
