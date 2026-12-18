@@ -67,7 +67,7 @@ PanelWindow {
         height: Math.max(26, label.implicitHeight + pad * 2)
         radius: 7
         opacity: 0
-        color: "#cc000000"  // slightly see-through so it stays discreet
+        color: "#000000"  // solid card; the 50% opacity below keeps it discreet
 
         Label {
             id: label
@@ -85,7 +85,7 @@ PanelWindow {
         }
     }
 
-    NumberAnimation { id: fadeIn; target: card; property: "opacity"; to: 0.85; duration: 150 }
+    NumberAnimation { id: fadeIn; target: card; property: "opacity"; to: 0.5; duration: 150 }
     SequentialAnimation {
         id: fadeOut
         NumberAnimation { target: card; property: "opacity"; to: 0; duration: 250 }

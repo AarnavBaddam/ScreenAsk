@@ -40,8 +40,8 @@ ShellRoot {
             width: Math.max(26, label.implicitWidth + pad * 2)
             height: Math.max(26, label.implicitHeight + pad * 2)
             radius: 7
-            color: "#cc000000"  // slightly see-through so it stays discreet
-            opacity: 0.85
+            color: "#000000"  // solid card; the 50% opacity below keeps it discreet
+            opacity: 0.5
 
             Text {
                 id: label

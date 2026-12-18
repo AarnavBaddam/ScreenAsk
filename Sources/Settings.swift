@@ -28,6 +28,12 @@ enum Settings {
         set { d.set(newValue, forKey: "toastSeconds") }
     }
 
+    /// How solid the notification text is, 0.1 (faint) to 1 (solid). 0.5 by default so it stays discreet.
+    static var toastOpacity: Double {
+        get { min(1, max(0.1, d.object(forKey: "toastOpacity") as? Double ?? 0.5)) }
+        set { d.set(newValue, forKey: "toastOpacity") }
+    }
+
     /// codex-p: answer through the Codex CLI's ChatGPT sign-in instead of an OpenAI API key.
     static var useCodex: Bool {
         get { d.bool(forKey: "useCodex") }
@@ -54,6 +60,7 @@ struct SettingsView: View {
     @State private var notify = Settings.notifyInstruction
     @State private var position = Settings.toastPosition
     @State private var seconds = Settings.toastSeconds
+    @State private var opacity = Settings.toastOpacity
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -74,12 +81,23 @@ struct SettingsView: View {
                         ForEach(Toast.Position.allCases) { Text($0.label).tag($0) }
                     }
                     .labelsHidden().fixedSize()
-                    Button("Preview") { Toast.show("This is where answers will appear.", at: position, for: seconds) }
-                        .disabled(position == .system)
+                    Button("Preview") {
+                        Toast.show("This is where answers will appear.", at: position, for: seconds, opacity: opacity)
+                    }
+                    .disabled(position == .system)
                 }
                 Stepper("Stays on screen for \(seconds.formatted(.number.precision(.fractionLength(1)))) seconds",
                         value: $seconds, in: 1...15, step: 0.5)
                     .disabled(position == .system)
+                HStack {
+                    Text("Text opacity")
+                    Slider(value: $opacity, in: 0.1...1, step: 0.05) { editing in
+                        // Show the new faintness when the slider is let go.
+                        if !editing { Toast.show("This is how faint answers will look.", at: position, for: seconds, opacity: opacity) }
+                    }
+                    Text("\(Int((opacity * 100).rounded()))%").monospacedDigit().frame(width: 40, alignment: .trailing)
+                }
+                .disabled(position == .system)
                 Text(position == .system
                      ? "Uses macOS banners: always top right, about 5 seconds, listed in Notification Center."
                      : "Shown on the screen your mouse is on. Clicks pass through it.")
@@ -96,6 +114,7 @@ struct SettingsView: View {
                     Settings.notifyInstruction = notify
                     Settings.toastPosition = position
                     Settings.toastSeconds = seconds
+                    Settings.toastOpacity = opacity
                     close()
                 }
                 .keyboardShortcut(.defaultAction)

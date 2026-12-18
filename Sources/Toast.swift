@@ -49,7 +49,7 @@ enum Toast {
 
     /// Shows `text` now, replacing whatever is up (Settings' Preview uses this directly).
     static func show(_ text: String, at position: Position = Settings.toastPosition,
-                     for seconds: Double = Settings.toastSeconds)
+                     for seconds: Double = Settings.toastSeconds, opacity: Double = Settings.toastOpacity)
     {
         panel?.orderOut(nil)
         let view = NSHostingView(rootView: ToastView(text: text))
@@ -58,7 +58,7 @@ enum Toast {
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isOpaque = false
         p.backgroundColor = .clear
-        p.hasShadow = true
+        p.hasShadow = false  // text only: a window shadow would outline an invisible box
         p.level = .statusBar
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         p.ignoresMouseEvents = true
@@ -67,7 +67,7 @@ enum Toast {
         p.setFrameOrigin(origin(position, size: size, in: screen.visibleFrame))
         p.alphaValue = 0
         p.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { $0.duration = 0.15; p.animator().alphaValue = 1 }
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.15; p.animator().alphaValue = opacity }
         NSSound(named: "Tink")?.play()
         panel = p
 
@@ -107,17 +107,13 @@ private struct ToastView: View {
     let text: String
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 28, height: 28)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(Branding.name).font(.headline)
-                Text(text).font(.system(size: 13)).lineLimit(6).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(12)
-        .frame(width: 340)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(.white.opacity(0.12)))
+        // Just the words: no icon, title or card. How faint it is comes from Settings.toastOpacity.
+        // White text with a dark shadow, like video subtitles, so it reads on light and dark backgrounds alike.
+        Text(text).font(.system(size: 13, weight: .medium)).lineLimit(6).fixedSize(horizontal: false, vertical: true)
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.9), radius: 1, x: 0, y: 1)  // tight edge
+            .shadow(color: .black.opacity(0.6), radius: 3)  // soft halo
+            .frame(width: 340, alignment: .leading)
+            .padding(6)  // room so the halo isn't clipped at the window edge
     }
 }
