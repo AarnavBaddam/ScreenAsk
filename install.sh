@@ -30,6 +30,10 @@ cat > "$AGENTS/com.screenask.daemon.plist" << EOF
     <true/>
     <key>KeepAlive</key>
     <true/>
+    <key>ThrottleInterval</key>
+    <integer>5</integer>
+    <key>ProcessType</key>
+    <string>Interactive</string>
     <key>AssociatedBundleIdentifiers</key>
     <array>
         <string>com.screenask.hotkey</string>
@@ -58,6 +62,10 @@ cat > "$AGENTS/com.screenask.hotkey.plist" << EOF
     <true/>
     <key>KeepAlive</key>
     <true/>
+    <key>ThrottleInterval</key>
+    <integer>5</integer>
+    <key>ProcessType</key>
+    <string>Interactive</string>
     <key>StandardOutPath</key>
     <string>${DIR}/runtime/hotkey.log</string>
     <key>StandardErrorPath</key>
